@@ -67,6 +67,18 @@
 # - `m5s3l_touchscreen`: The built-in touchscreen.
 
 substitutions:
+  language: "en"
+  i18n:
+    m5s3l:
+      de:
+        current_limit: "Strombegrenzung"
+        vbus_good: "USB-Versorgung"
+        lcd_backlight: "Bildschirmbeleuchtung"
+
+      en:
+        current_limit: "Current Limit State"
+        vbus_good: "VBUS Good Indication"
+        lcd_backlight: "LCD Backlight"
   components_source:
     type: "local"
     path: "../components"
@@ -151,7 +163,7 @@ binary_sensor:
     inverted: true # External pull-up
 
 - id: "m5s3l_current_limit"
-  name: "Current Limit State"
+  name: "${i18n.m5s3l[language].current_limit}"
   device_class: "problem"
   entity_category: "diagnostic"
   platform: "axp2101"
@@ -159,7 +171,7 @@ binary_sensor:
   type: "current_limit"
 
 - id: "m5s3l_vbus_good"
-  name: "VBUS Good Indication"
+  name: "${i18n.m5s3l[language].vbus_good}"
   device_class: "power"
   entity_category: "diagnostic"
   platform: "axp2101"
@@ -191,7 +203,7 @@ output:
 
 light:
 - id: "m5s3l_lcd_backlight"
-  name: "LCD Backlight"
+  name: "${i18n.m5s3l[language].lcd_backlight}"
   default_transition_length: "0.25s"
   restore_mode: "ALWAYS_ON"
   entity_category: "CONFIG"

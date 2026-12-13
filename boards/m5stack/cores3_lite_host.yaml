@@ -1,3 +1,13 @@
+substitutions:
+  language: "en"
+  i18n:
+    m5s3l:
+      de:
+        lcd_backlight: "Bildschirmbeleuchtung"
+
+      en:
+        lcd_backlight: "LCD Backlight"
+
 host: {}
 
 display:
@@ -21,7 +31,7 @@ output:
 
 light:
 - id: "m5s3l_lcd_backlight"
-  name: "LCD Backlight"
+  name: "${i18n.m5s3l[language].lcd_backlight}"
   restore_mode: "ALWAYS_ON"
   entity_category: "CONFIG"
   platform: "monochromatic"
