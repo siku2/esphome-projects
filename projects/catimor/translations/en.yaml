@@ -1,6 +1,6 @@
 m54em_current: "Motor Current"
 m54em_voltage: "Motor Voltage"
-display_timeout: "LVGL Screen Timeout"
+display_timeout: "Screen Timeout"
 tile_blinds: "Blinds"
 tile_shutters: "Shutters"
 tile_lights: "Lights"

@@ -1,6 +1,6 @@
 m54em_current: "Motor Strom"
 m54em_voltage: "Motor Spannung"
-display_timeout: "LVGL Bildschirm Timeout"
+display_timeout: "Bildschirm-Timeout"
 tile_blinds: "Jalousien"
 tile_shutters: "Rollläden"
 tile_lights: "Lichter"
