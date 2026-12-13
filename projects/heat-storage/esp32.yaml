@@ -58,9 +58,6 @@ one_wire:
   pin: "GPIO23"
 
 sensor:
-- platform: "uptime"
-  name: "Uptime"
-
 - id: "mixing_valve_voltage"
   name: "${i18n.heatstorage[language].mixing_valve_voltage}"
   device_id: "${heating_circuit_device_id}"
