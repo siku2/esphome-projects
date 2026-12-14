@@ -1,0 +1,19 @@
+packages:
+  app: !include app.yaml
+  base: !include ../../base/common.yaml
+
+host: {}
+
+api:
+  encryption:
+    key: "${api_encryption_key}"
+
+light:
+- id: "out1"
+  platform: "voxel_cloud"
+  num_leds: ${out1_num_leds}
+
+- id: "out2"
+  platform: "voxel_cloud"
+  num_leds: ${out2_num_leds}
+  offset: ${out1_num_leds}

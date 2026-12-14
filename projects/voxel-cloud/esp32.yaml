@@ -1,35 +1,19 @@
 substitutions:
-  name: "voxel-cloud"
-  friendly_name: "Voxel Cloud"
-  language: "en"
-  out1_num_leds: 667
-  out2_num_leds: 667
   channel_colors: "RGB"
-  calibration_timeout: "15min"
-  i18n:
-    voxelcloud:
-      de: !include translations/de.yaml
-      en: !include translations/en.yaml
 
 packages:
+  app: !include app.yaml
   base: !include ../../base/device.yaml
   board: !include ../../boards/gledopto/gl_c_015wl_d.yaml
-
-external_components:
-- source: "${components_source}"
-  components: ["voxel_cloud"]
-
-esphome:
-  name: "${name}"
-  friendly_name: "${friendly_name}"
-  project:
-    name: "siku2.voxel-cloud"
-
-voxel_cloud:
 
 e131:
 
 light:
+- id: !extend "leds"
+  effects:
+  - e131:
+      universe: 1
+
 # WS2815
 - &out1
   id: "out1"
@@ -50,50 +34,3 @@ light:
     number: "GPIO2"
     ignore_strapping_warning: true
   num_leds: ${out2_num_leds}
-
-- id: "leds"
-  name: "${i18n.voxelcloud[language].leds}"
-  platform: "partition"
-  default_transition_length: "0s"
-  restore_mode: "ALWAYS_OFF"
-  segments:
-  - id: "out1"
-    from: 0
-    to: ${out1_num_leds - 1}
-  - id: "out2"
-    from: 0
-    to: ${out2_num_leds - 1}
-  effects:
-  - voxel_cloud_calibration:
-      name: "${i18n.voxelcloud[language].calibration}"
-  - e131:
-      universe: 1
-
-button:
-- id: "calibration_start"
-  name: "${i18n.voxelcloud[language].calibration_start}"
-  platform: "template"
-  on_press:
-  - light.turn_on:
-      id: "leds"
-      effect: "${i18n.voxelcloud[language].calibration}"
-  - script.execute: "calibration_timeout"
-
-- id: "calibration_stop"
-  name: "${i18n.voxelcloud[language].calibration_stop}"
-  platform: "template"
-  on_press:
-  - script.stop: "calibration_timeout"
-  - light.turn_off: "leds"
-
-script:
-- id: "calibration_timeout"
-  mode: "restart"
-  then:
-  - delay: "${calibration_timeout}"
-  - if:
-      condition:
-        lambda: !lambda |-
-          return id(leds).get_effect_name() == "${i18n.voxelcloud[language].calibration}";
-      then:
-      - light.turn_off: "leds"
