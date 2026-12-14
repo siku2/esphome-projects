@@ -23,6 +23,8 @@ from esphome_sim.model import (
     Entity,
     EntityKind,
     EntityState,
+    LightCommand,
+    LightReading,
     LogLevel,
     NumberRange,
     Service,
@@ -30,6 +32,7 @@ from esphome_sim.model import (
 )
 from esphome_sim.project import Project
 from esphome_sim.validate import (
+    check_light,
     check_number,
     check_option,
     check_service_args,
@@ -177,6 +180,20 @@ class SimClient:
         with _connection_errors(self.address):
             self._connected().text_command(entity.key, checked)
 
+    def set_light(self, object_id: str, command: LightCommand) -> None:
+        """Turn a light on or off and change its brightness, color or effect."""
+        entity = self.entity(object_id, EntityKind.LIGHT)
+        checked = check_light(entity, command)
+        with _connection_errors(self.address):
+            self._connected().light_command(
+                entity.key,
+                state=checked.on,
+                brightness=checked.brightness,
+                rgb=checked.rgb,
+                color_brightness=1.0 if checked.rgb is not None else None,
+                effect=checked.effect,
+            )
+
     async def call_service(self, name: str, **args: ArgValue) -> None:
         """Call a user service after checking argument names and types."""
         checked = check_service_args(self.service(name), args)
@@ -266,6 +283,8 @@ def _to_entity(info: api.EntityInfo) -> Entity:
             return replace(entity, kind=EntityKind.BINARY_SENSOR)
         case api.ClimateInfo():
             return replace(entity, kind=EntityKind.CLIMATE)
+        case api.LightInfo():
+            return replace(entity, kind=EntityKind.LIGHT, effects=tuple(info.effects))
     return entity
 
 
@@ -303,7 +322,25 @@ def _to_state(entity: Entity, state: api.EntityState) -> EntityState:
                 f" target {reading.target:.1f}"
             )
             return EntityState(entity, value, reading)
+        case api.LightState():
+            light = LightReading(
+                on=state.state,
+                brightness=state.brightness,
+                rgb=(state.red, state.green, state.blue),
+                effect=state.effect,
+            )
+            return EntityState(entity, _format_light(light), light)
     return EntityState(entity, "unknown", None)
+
+
+def _format_light(light: LightReading) -> str:
+    if not light.on:
+        return "off"
+    color = "".join(f"{round(c * 255):02x}" for c in light.rgb)
+    text = f"on {light.brightness * 100:.0f}% rgb {color}"
+    if light.effect and light.effect != "None":
+        text += f" effect {light.effect}"
+    return text
 
 
 def _format_number(entity: Entity, value: float) -> str:

@@ -5,7 +5,15 @@ from collections.abc import Mapping, Sequence
 from typing import TypeIs
 
 from esphome_sim.errors import SimError
-from esphome_sim.model import ArgType, ArgValue, Entity, NumberRange, Service
+from esphome_sim.model import (
+    ArgType,
+    ArgValue,
+    Entity,
+    LightCommand,
+    NumberRange,
+    Rgb,
+    Service,
+)
 
 STEP_TOLERANCE = 1e-6
 TRUE_WORDS = frozenset({"on", "true", "yes", "1"})
@@ -45,6 +53,65 @@ def check_text(entity: Entity, text: str) -> str:
             f" the maximum is {entity.max_length}"
         )
     return text
+
+
+def check_light(entity: Entity, command: LightCommand) -> LightCommand:
+    """Return `command` if its brightness, color and effect fit the light."""
+    if command.brightness is not None and not 0 <= command.brightness <= 1:
+        raise SimError(
+            f"{entity.object_id}: brightness {command.brightness:g} is outside 0..1"
+        )
+    if command.rgb is not None and not all(0 <= c <= 1 for c in command.rgb):
+        raise SimError(f"{entity.object_id}: color channels must be in 0..1")
+    if command.effect is not None and command.effect not in entity.effects:
+        valid = ", ".join(entity.effects) or "none"
+        raise SimError(
+            f"{entity.object_id}: unknown effect {command.effect!r}, valid: {valid}"
+        )
+    return command
+
+
+def parse_light(text: str, what: str) -> LightCommand:
+    """Parse `on`, `off` or space separated `brightness=`, `rgb=` and `effect=`.
+
+    Brightness is in percent and rgb is a hex color like ff8000. Any key turns
+    the light on.
+    """
+    words = text.split()
+    if len(words) == 1 and words[0].lower() in TRUE_WORDS | FALSE_WORDS:
+        return LightCommand(on=parse_bool(words[0], what))
+    brightness: float | None = None
+    rgb: Rgb | None = None
+    effect: str | None = None
+    for word in words:
+        key, sep, value = word.partition("=")
+        if not sep:
+            raise SimError(f"{what}: {word!r} is not key=value")
+        match key:
+            case "brightness":
+                brightness = parse_float(value, what) / 100
+            case "rgb":
+                rgb = _parse_hex_color(value, what)
+            case "effect":
+                effect = value
+            case _:
+                raise SimError(
+                    f"{what}: unknown key {key!r}, valid: brightness, rgb, effect"
+                )
+    if not words:
+        raise SimError(f"{what}: expected on, off or key=value pairs")
+    return LightCommand(on=True, brightness=brightness, rgb=rgb, effect=effect)
+
+
+def _parse_hex_color(text: str, what: str) -> Rgb:
+    digits = text.removeprefix("#")
+    if len(digits) != 6:
+        raise SimError(f"{what}: {text!r} is not a hex color like ff8000")
+    try:
+        r, g, b = (int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        raise SimError(f"{what}: {text!r} is not a hex color like ff8000") from None
+    return r, g, b
 
 
 def parse_float(text: str, what: str) -> float:
