@@ -1,13 +1,20 @@
 """Tools for voxel-cloud LED installations.
 
-view  Show DDP frames on the LEDs at their 3D positions in a browser.
+  view    Show DDP frames on the LEDs at their 3D positions in a browser.
+  upload  Write the positions to a device. Gaps along the strip are filled in.
+
+The API key for upload comes from --api-key or VOXEL_CLOUD_API_KEY.
 """
 
 import argparse
 import asyncio
+import os
+import sys
 from pathlib import Path
 
-from voxel_cloud import viewer
+from voxel_cloud import positions, upload, viewer
+
+KEY_ENV = "VOXEL_CLOUD_API_KEY"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -32,6 +39,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     view.add_argument(
         "--ddp-port", type=int, default=4048, help="(default: %(default)s)"
     )
+    up = sub.add_parser("upload", help="write the positions to a device")
+    up.add_argument("positions", type=Path, help="positions JSON file")
+    up.add_argument("host", help="device address")
+    up.add_argument("--port", type=int, default=6053, help="(default: %(default)s)")
+    up.add_argument(
+        "--api-key", default=os.environ.get(KEY_ENV), help=f"(default: ${KEY_ENV})"
+    )
+    up.add_argument(
+        "--num-leds",
+        type=int,
+        help="LEDs to fill in (default: up to the last known one)",
+    )
     return parser.parse_args(argv)
 
 
@@ -44,3 +63,18 @@ def main(argv: list[str] | None = None) -> None:
             )
         except KeyboardInterrupt:
             pass
+        except OSError as err:
+            sys.exit(f"voxel-cloud: error: {err}")
+    elif args.command == "upload":
+        known = positions.load(args.positions)
+        count = (
+            args.num_leds if args.num_leds is not None else max(known, default=-1) + 1
+        )
+        filled = positions.fill_gaps(known, count)
+        try:
+            asyncio.run(upload.upload(args.host, args.port, args.api_key, filled))
+        except (upload.UploadError, OSError) as err:
+            sys.exit(f"voxel-cloud: error: {err}")
+        print(
+            f"Uploaded {len(filled)} positions, {len(filled) - len(known)} of them filled in"
+        )

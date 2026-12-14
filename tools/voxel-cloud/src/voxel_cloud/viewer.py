@@ -51,7 +51,9 @@ def create_app(positions_path: Path, frames: Frames) -> web.Application:
         return web.Response(text=index, content_type="text/html")
 
     async def handle_positions(request: web.Request) -> web.Response:
-        return web.json_response(positions.to_json(positions.load(positions_path)))
+        known = positions.load(positions_path)
+        filled = positions.fill_gaps(known, max(known, default=-1) + 1)
+        return web.json_response(positions.to_json(filled))
 
     async def handle_frames(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()

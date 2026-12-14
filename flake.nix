@@ -206,7 +206,10 @@
             pyproject = true;
             src = voxelCloudSrc;
             build-system = [ python.pkgs.hatchling ];
-            dependencies = [ python.pkgs.aiohttp ];
+            dependencies = [
+              python.pkgs.aioesphomeapi
+              python.pkgs.aiohttp
+            ];
             nativeCheckInputs = [ python.pkgs.pytestCheckHook ];
             pythonImportsCheck = [ "voxel_cloud" ];
             meta.mainProgram = "voxel-cloud";
