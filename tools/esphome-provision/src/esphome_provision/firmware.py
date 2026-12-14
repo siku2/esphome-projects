@@ -18,11 +18,12 @@ class Chip:
     label: str
     esptool_id: str
     image_id: int
+    bootloader_offset: int = 0
 
 
 CHIPS = [
-    Chip("ESP32", "esp32", 0),
-    Chip("ESP32-S2", "esp32s2", 2),
+    Chip("ESP32", "esp32", 0, 0x1000),
+    Chip("ESP32-S2", "esp32s2", 2, 0x1000),
     Chip("ESP32-C3", "esp32c3", 5),
     Chip("ESP32-S3", "esp32s3", 9),
     Chip("ESP32-C2", "esp32c2", 12),
@@ -53,12 +54,16 @@ def read_firmware(path: Path) -> Firmware:
         data = path.read_bytes()
     except OSError as error:
         raise ProvisionError(f"Cannot read the firmware {path}") from error
-    if len(data) < 0x10000 or data[0] != 0xE9:
+    offsets = sorted({chip.bootloader_offset for chip in CHIPS})
+    offset = next((o for o in offsets if len(data) > o and data[o] == 0xE9), None)
+    if len(data) < 0x10000 or offset is None:
         raise ProvisionError("The firmware is not an ESP image")
-    (chip_id,) = struct.unpack_from("<H", data, 12)
-    if not any(chip.image_id == chip_id for chip in CHIPS):
-        raise ProvisionError(f"The firmware is for the unknown chip id {chip_id}")
-    size_code = data[3] >> 4
+    (chip_id,) = struct.unpack_from("<H", data, offset + 12)
+    if not any(c.image_id == chip_id and c.bootloader_offset == offset for c in CHIPS):
+        raise ProvisionError(
+            f"The firmware is for the unknown chip id {chip_id} at offset {offset:#x}"
+        )
+    size_code = data[offset + 3] >> 4
     if size_code not in FLASH_SIZES_MIB:
         raise ProvisionError("The firmware header declares an unknown flash size")
     flash_size = FLASH_SIZES_MIB[size_code] * 1024 * 1024
