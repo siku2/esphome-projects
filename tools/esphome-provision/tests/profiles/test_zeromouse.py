@@ -8,7 +8,7 @@ import pytest
 
 from esphome_provision.common import ProvisionError
 from esphome_provision.efuse import (
-    SAFETY_NAMES,
+    SAFETY_FUSES,
     parse_summary_json,
     parse_summary_text,
     safety_info,
@@ -37,7 +37,7 @@ BOARDS = [
         1,
     ),
 ]
-NAMES = [*SAFETY_NAMES["esp32s3"], USER_DATA]
+NAMES = [*SAFETY_FUSES["esp32s3"].names, USER_DATA]
 PROFILE = all_profiles()["zeromouse"]
 
 
@@ -62,7 +62,7 @@ def test_efuse_text_parser(
     dumps: Path, nvs: str, flash: str, efuses: str, board: int
 ) -> None:
     values = parse_summary_text((dumps / efuses).read_text(), NAMES)
-    info = safety_info(values, SAFETY_NAMES["esp32s3"])
+    info = safety_info(values, SAFETY_FUSES["esp32s3"])
     assert info.flash_encryption == "Disable"
     assert not info.secure_boot
     assert board_id(str(values[USER_DATA])) == board
