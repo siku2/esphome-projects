@@ -19,8 +19,8 @@ from esphome_provision.efuse import (
     check_safe_to_flash,
     parse_summary_json,
     parse_summary_text,
+    safety_fuses,
     safety_info,
-    safety_names,
 )
 from esphome_provision.firmware import Chip, chip_by_esptool_id, chip_by_label
 
@@ -142,8 +142,8 @@ class Preflight:
 def read_efuses(
     port: str, chip: ChipInfo, extra: Sequence[str]
 ) -> tuple[dict[str, EfuseValue], str]:
-    safety = safety_names(chip.chip.esptool_id, chip.chip.label)
-    names = [*safety, *extra]
+    safety = safety_fuses(chip.chip.esptool_id, chip.chip.label)
+    names = [*safety.names, *extra]
     base = ["espefuse", "--chip", chip.chip.esptool_id, "--port", port]
     as_json = run(
         [*base, "summary", "--format", "json", *names],
