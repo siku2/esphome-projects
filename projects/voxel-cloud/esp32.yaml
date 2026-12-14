@@ -68,21 +68,6 @@ light:
       name: "${i18n.voxelcloud[language].calibration}"
   - e131:
       universe: 1
-  - addressable_lambda:
-      name: "${i18n.voxelcloud[language].index_markers}"
-      update_interval: "1s"
-      lambda: |-
-        // Every block of 10 starts blue, then shows its number in 7 bits (red 1, green 0).
-        for (int32_t i = 0; i < it.size(); i++) {
-          const int32_t block = i / 10, pos = i % 10;
-          if (pos == 0) {
-            it[i] = Color(0, 0, 255);
-          } else if (pos <= 7 && (block >> (7 - pos)) & 1) {
-            it[i] = Color(255, 0, 0);
-          } else {
-            it[i] = Color(0, 32, 0);
-          }
-        }
 
 button:
 - id: "calibration_start"
