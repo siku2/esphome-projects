@@ -48,6 +48,15 @@
         ];
       };
 
+      voxelCloudSrc = lib.fileset.toSource {
+        root = ./tools/voxel-cloud;
+        fileset = lib.fileset.unions [
+          ./tools/voxel-cloud/pyproject.toml
+          ./tools/voxel-cloud/src/voxel_cloud/static
+          (pythonFiles ./tools/voxel-cloud)
+        ];
+      };
+
       perSystem = lib.genAttrs systems (
         system:
         let
@@ -191,6 +200,17 @@
             ];
             meta.mainProgram = "esphome-provision";
           };
+          voxelCloud = python.pkgs.buildPythonApplication {
+            pname = "voxel-cloud";
+            version = "0.1.0";
+            pyproject = true;
+            src = voxelCloudSrc;
+            build-system = [ python.pkgs.hatchling ];
+            dependencies = [ python.pkgs.aiohttp ];
+            nativeCheckInputs = [ python.pkgs.pytestCheckHook ];
+            pythonImportsCheck = [ "voxel_cloud" ];
+            meta.mainProgram = "voxel-cloud";
+          };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
           validateConfigs = pkgs.writeShellApplication {
             name = "validate-configs";
@@ -218,12 +238,14 @@
           esphome,
           esphomeSim,
           esphomeProvision,
+          voxelCloud,
           ...
         }:
         {
           inherit esphome;
           esphome-sim = esphomeSim;
           esphome-provision = esphomeProvision;
+          voxel-cloud = voxelCloud;
         }
       );
 
@@ -234,6 +256,7 @@
           pythonDev,
           esphomeSim,
           esphomeProvision,
+          voxelCloud,
           ...
         }:
         {
@@ -276,6 +299,8 @@
           esphome-sim = esphomeSim;
 
           esphome-provision = esphomeProvision;
+
+          voxel-cloud = voxelCloud;
 
           test-grill-cook =
             pkgs.runCommand "check-test-grill-cook"
@@ -379,6 +404,7 @@
           validateConfigs,
           esphomeSim,
           esphomeProvision,
+          voxelCloud,
           ...
         }:
         {
@@ -397,6 +423,11 @@
             program = lib.getExe esphomeProvision;
             meta.description = "Install ESPHome on an ESP32 device with a backup and provision it";
           };
+          voxel-cloud = {
+            type = "app";
+            program = lib.getExe voxelCloud;
+            meta.description = "Calibrate and preview volumetric LED strips";
+          };
         }
       );
 
@@ -412,6 +443,7 @@
           pythonDev,
           esphomeSim,
           esphomeProvision,
+          voxelCloud,
           ...
         }:
         {
@@ -430,6 +462,7 @@
               validateConfigs
               esphomeSim
               esphomeProvision
+              voxelCloud
               pkgs.esptool
               pkgs.wireshark
             ]
