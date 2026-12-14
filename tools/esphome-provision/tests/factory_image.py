@@ -19,12 +19,13 @@ def build_image(
     size_code: int = 4,
     name: str = "bean-test",
     extra: bytes = b"",
+    bootloader_offset: int = 0,
 ) -> bytes:
     """Build a small factory image with a partition table and an app description."""
     data = bytearray(b"\xff" * (APP_OFFSET + 0x1000))
-    data[0] = 0xE9
-    data[3] = size_code << 4
-    struct.pack_into("<H", data, 12, chip_id)
+    data[bootloader_offset] = 0xE9
+    data[bootloader_offset + 3] = size_code << 4
+    struct.pack_into("<H", data, bootloader_offset + 12, chip_id)
     table = partition_table(
         [
             (1, 2, 0xD000, 0x6000, "nvs"),
