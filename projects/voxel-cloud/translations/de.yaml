@@ -1,0 +1,5 @@
+leds: "LEDs"
+calibration: "Kalibrierung"
+calibration_start: "Kalibrierung starten"
+calibration_stop: "Kalibrierung stoppen"
+index_markers: "Index-Markierungen"

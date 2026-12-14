@@ -1,0 +1,8 @@
+packages:
+  project: !include
+    file: "../projects/voxel-cloud/esp32.yaml"
+    vars:
+      name: "bean-liberica"
+      friendly_name: "Voxel Cloud"
+      language: "de"
+      out1_num_leds: 666

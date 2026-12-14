@@ -1,0 +1,114 @@
+substitutions:
+  name: "voxel-cloud"
+  friendly_name: "Voxel Cloud"
+  language: "en"
+  out1_num_leds: 667
+  out2_num_leds: 667
+  channel_colors: "RGB"
+  calibration_timeout: "15min"
+  i18n:
+    voxelcloud:
+      de: !include translations/de.yaml
+      en: !include translations/en.yaml
+
+packages:
+  base: !include ../../base/device.yaml
+  board: !include ../../boards/gledopto/gl_c_015wl_d.yaml
+
+external_components:
+- source: "${components_source}"
+  components: ["voxel_cloud"]
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  project:
+    name: "siku2.voxel-cloud"
+
+voxel_cloud:
+
+e131:
+
+light:
+# WS2815
+- &out1
+  id: "out1"
+  platform: "esp32_rmt_led_strip"
+  pin: "GPIO16"
+  num_leds: ${out1_num_leds}
+  channel_colors: "${channel_colors}"
+  power_supply: "gl015_led_power"
+  bit0_high: "400ns"
+  bit0_low: "850ns"
+  bit1_high: "800ns"
+  bit1_low: "450ns"
+  reset_low: "300us"
+
+- <<: *out1
+  id: "out2"
+  pin:
+    number: "GPIO2"
+    ignore_strapping_warning: true
+  num_leds: ${out2_num_leds}
+
+- id: "leds"
+  name: "${i18n.voxelcloud[language].leds}"
+  platform: "partition"
+  default_transition_length: "0s"
+  restore_mode: "ALWAYS_OFF"
+  segments:
+  - id: "out1"
+    from: 0
+    to: ${out1_num_leds - 1}
+  - id: "out2"
+    from: 0
+    to: ${out2_num_leds - 1}
+  effects:
+  - voxel_cloud_calibration:
+      name: "${i18n.voxelcloud[language].calibration}"
+  - e131:
+      universe: 1
+  - addressable_lambda:
+      name: "${i18n.voxelcloud[language].index_markers}"
+      update_interval: "1s"
+      lambda: |-
+        // Every block of 10 starts blue, then shows its number in 7 bits (red 1, green 0).
+        for (int32_t i = 0; i < it.size(); i++) {
+          const int32_t block = i / 10, pos = i % 10;
+          if (pos == 0) {
+            it[i] = Color(0, 0, 255);
+          } else if (pos <= 7 && (block >> (7 - pos)) & 1) {
+            it[i] = Color(255, 0, 0);
+          } else {
+            it[i] = Color(0, 32, 0);
+          }
+        }
+
+button:
+- id: "calibration_start"
+  name: "${i18n.voxelcloud[language].calibration_start}"
+  platform: "template"
+  on_press:
+  - light.turn_on:
+      id: "leds"
+      effect: "${i18n.voxelcloud[language].calibration}"
+  - script.execute: "calibration_timeout"
+
+- id: "calibration_stop"
+  name: "${i18n.voxelcloud[language].calibration_stop}"
+  platform: "template"
+  on_press:
+  - script.stop: "calibration_timeout"
+  - light.turn_off: "leds"
+
+script:
+- id: "calibration_timeout"
+  mode: "restart"
+  then:
+  - delay: "${calibration_timeout}"
+  - if:
+      condition:
+        lambda: !lambda |-
+          return id(leds).get_effect_name() == "${i18n.voxelcloud[language].calibration}";
+      then:
+      - light.turn_off: "leds"
