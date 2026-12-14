@@ -352,6 +352,25 @@
                 ./rect_test
                 touch "$out"
               '';
+
+          test-voxel-cloud-calibration =
+            pkgs.runCommand "check-test-voxel-cloud-calibration"
+              {
+                nativeBuildInputs = [ pkgs.stdenv.cc ];
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./components/voxel_cloud/calibration_code.h
+                    ./components/voxel_cloud/tests/calibration_code_test.cpp
+                  ];
+                };
+              }
+              ''
+                g++ -std=c++17 -Wall -Wextra -Werror \
+                  -o calibration_code_test "$src/components/voxel_cloud/tests/calibration_code_test.cpp"
+                ./calibration_code_test
+                touch "$out"
+              '';
         }
       );
 
