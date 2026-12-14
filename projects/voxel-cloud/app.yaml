@@ -24,6 +24,24 @@ esphome:
     name: "siku2.voxel-cloud"
 
 voxel_cloud:
+  id: "voxel"
+  num_leds: ${out1_num_leds + out2_num_leds}
+
+api:
+  actions:
+  - action: "set_positions"
+    variables:
+      offset: "int"
+      x: "int[]"
+      y: "int[]"
+      z: "int[]"
+    then:
+    - lambda: !lambda |-
+        id(voxel).set_positions(offset, x, y, z);
+  - action: "save_positions"
+    then:
+    - lambda: !lambda |-
+        id(voxel).save();
 
 light:
 - id: "leds"
@@ -41,6 +59,13 @@ light:
   effects:
   - voxel_cloud_calibration:
       name: "${i18n.voxelcloud[language].calibration}"
+  - voxel_cloud_gradient:
+      name: "${i18n.voxelcloud[language].gradient}"
+      period: "6s"
+  - voxel_cloud_plane:
+      name: "${i18n.voxelcloud[language].plane}"
+  - voxel_cloud_ripple:
+      name: "${i18n.voxelcloud[language].ripple}"
 
 button:
 - id: "calibration_start"
