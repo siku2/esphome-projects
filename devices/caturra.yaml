@@ -2,7 +2,7 @@ packages:
   project: !include
     file: "../projects/surenet-hub/esp32.yaml"
     vars:
-      name: "bean-liberica"
+      name: "bean-caturra"
       friendly_name: "Katzenklappe Hub"
       language: "de"
       pets:
