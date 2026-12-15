@@ -1,6 +1,7 @@
 substitutions:
   name: "surenet-hub"
   friendly_name: "SureNet Hub"
+  flap_name: "Cat Flap"
   language: "en"
   pets: []
   i18n:
@@ -17,6 +18,10 @@ esphome:
   friendly_name: "${friendly_name}"
   project:
     name: "siku2.surenet-hub"
+  devices:
+  - id: "surenet_flap_device"
+    name: "${flap_name}"
+    relation: "via"
 
 external_components:
 - source: "${components_source}"
@@ -48,28 +53,37 @@ surenet_hub:
     profile: "${i18n.surenethub[language].profile}"
     inside: "${i18n.surenethub[language].inside}"
     last_movement: "${i18n.surenethub[language].last_movement}"
+  flap_device_id: "surenet_flap_device"
   pets: ${pets}
   provisioned:
     name: "${i18n.surenethub[language].provisioned}"
   flap_connected:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].flap_connected}"
   lock_mode:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].lock_mode}"
   active_lock_mode:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].active_lock_mode}"
   curfew_enabled:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].curfew_enabled}"
   curfew_lock_time:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].curfew_lock_time}"
   curfew_unlock_time:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].curfew_unlock_time}"
   battery_voltage:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].battery_voltage}"
     filters:
     - or:
       - throttle: "1h"
       - delta: 0.05
   flap_signal:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].flap_signal}"
     filters:
     - or:
@@ -82,12 +96,14 @@ surenet_hub:
       - throttle: "1h"
       - delta: 5.0
   unknown_animal:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].unknown_animal}"
   pairing_mode:
     name: "${i18n.surenethub[language].pairing_mode}"
   unpair_flap:
     name: "${i18n.surenethub[language].unpair_flap}"
   fast_polling:
+    device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].fast_polling}"
 
 api:

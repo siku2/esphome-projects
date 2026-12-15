@@ -4,6 +4,7 @@ packages:
     vars:
       name: "test-surenet-hub"
       friendly_name: "Test SureNet Hub"
+      flap_name: "Test Cat Flap"
       language: "de"
       pets:
       - name: "Lemmi"

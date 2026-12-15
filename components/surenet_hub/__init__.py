@@ -20,6 +20,8 @@ from esphome.components.esp32 import (
 )
 from esphome.const import (
     CONF_CHANNEL,
+    CONF_DEVICE_ID,
+    CONF_ENTITY_CATEGORY,
     CONF_ID,
     CONF_NAME,
     CONF_TIME_ID,
@@ -32,6 +34,7 @@ from esphome.const import (
     STATE_CLASS_MEASUREMENT,
     UNIT_VOLT,
 )
+from esphome.core.config import Device
 from esphome.types import ConfigType
 
 CODEOWNERS = ["@siku2"]
@@ -52,6 +55,7 @@ DEPENDENCIES = ["esp32", "time"]
 CONF_LOCK_MODE_OPTIONS = "lock_mode_options"
 CONF_PROFILE_OPTIONS = "profile_options"
 CONF_PET_LABELS = "pet_labels"
+CONF_FLAP_DEVICE_ID = "flap_device_id"
 CONF_PETS = "pets"
 CONF_SLOT = "slot"
 CONF_CHIP = "chip"
@@ -146,6 +150,14 @@ _HUB_SIGNAL_SCHEMA = sensor.sensor_schema(
     entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
 )
 
+_CURFEW_TIME_SCHEMA = datetime.time_schema(CurfewTime).extend(
+    {
+        cv.Optional(
+            CONF_ENTITY_CATEGORY, default=ENTITY_CATEGORY_CONFIG
+        ): cv.entity_category
+    }
+)
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
@@ -159,6 +171,7 @@ CONFIG_SCHEMA = cv.All(
                 cv.ensure_list(cv.string_strict), cv.Length(min=2, max=2)
             ),
             cv.Optional(CONF_PET_LABELS, default={}): _PET_LABELS_SCHEMA,
+            cv.Optional(CONF_FLAP_DEVICE_ID): cv.use_id(Device),
             cv.Optional(CONF_PETS, default=[]): cv.All(
                 cv.ensure_list(_PET_SCHEMA), _unique_slots
             ),
@@ -166,15 +179,18 @@ CONFIG_SCHEMA = cv.All(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC
             ),
             cv.Optional(CONF_FLAP_CONNECTED): binary_sensor.binary_sensor_schema(
-                device_class=DEVICE_CLASS_CONNECTIVITY
+                device_class=DEVICE_CLASS_CONNECTIVITY,
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
             cv.Optional(CONF_LOCK_MODE): select.select_schema(LockModeSelect),
             cv.Optional(CONF_ACTIVE_LOCK_MODE): text_sensor.text_sensor_schema(),
             cv.Optional(CONF_CURFEW_ENABLED): switch.switch_schema(
-                CurfewSwitch, default_restore_mode="RESTORE_DEFAULT_OFF"
+                CurfewSwitch,
+                default_restore_mode="RESTORE_DEFAULT_OFF",
+                entity_category=ENTITY_CATEGORY_CONFIG,
             ),
-            cv.Optional(CONF_CURFEW_LOCK_TIME): datetime.time_schema(CurfewTime),
-            cv.Optional(CONF_CURFEW_UNLOCK_TIME): datetime.time_schema(CurfewTime),
+            cv.Optional(CONF_CURFEW_LOCK_TIME): _CURFEW_TIME_SCHEMA,
+            cv.Optional(CONF_CURFEW_UNLOCK_TIME): _CURFEW_TIME_SCHEMA,
             cv.Optional(CONF_BATTERY_VOLTAGE): _BATTERY_SCHEMA,
             cv.Optional(CONF_FLAP_SIGNAL): _FLAP_SIGNAL_SCHEMA,
             cv.Optional(CONF_HUB_SIGNAL): _HUB_SIGNAL_SCHEMA,
@@ -199,7 +215,18 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-async def _new_pet(hub, config: ConfigType, labels: ConfigType, options: list[str]):
+def _set_device(conf: ConfigType, device_id) -> None:
+    if device_id is not None:
+        conf[CONF_DEVICE_ID] = device_id
+
+
+async def _new_pet(
+    hub,
+    config: ConfigType,
+    labels: ConfigType,
+    options: list[str],
+    device_id=None,
+):
     pet = cg.new_Pvariable(config[CONF_ID])
     name = config[CONF_NAME]
     prefix = f"surenet_pet_{config[CONF_SLOT]}"
@@ -207,18 +234,20 @@ async def _new_pet(hub, config: ConfigType, labels: ConfigType, options: list[st
     cg.add(pet.set_name(name))
     cg.add(pet.set_slot(config[CONF_SLOT]))
 
-    chip_conf = text.text_schema(PetChipText, mode="TEXT")(
-        {CONF_ID: f"{prefix}_chip", CONF_NAME: f"{name} {labels[CONF_CHIP]}"}
-    )
+    chip_conf = text.text_schema(
+        PetChipText, mode="TEXT", entity_category=ENTITY_CATEGORY_CONFIG
+    )({CONF_ID: f"{prefix}_chip", CONF_NAME: f"{name} {labels[CONF_CHIP]}"})
+    _set_device(chip_conf, device_id)
     chip = await text.new_text(
         chip_conf, pattern=CHIP_PATTERN, min_length=0, max_length=16
     )
     cg.add(chip.set_parent(pet))
     cg.add(pet.set_chip(chip))
 
-    profile_conf = select.select_schema(PetProfileSelect)(
-        {CONF_ID: f"{prefix}_profile", CONF_NAME: f"{name} {labels[CONF_PROFILE]}"}
-    )
+    profile_conf = select.select_schema(
+        PetProfileSelect, entity_category=ENTITY_CATEGORY_CONFIG
+    )({CONF_ID: f"{prefix}_profile", CONF_NAME: f"{name} {labels[CONF_PROFILE]}"})
+    _set_device(profile_conf, device_id)
     profile = await select.new_select(profile_conf, options=options)
     cg.add(profile.set_parent(pet))
     cg.add(pet.set_profile(profile))
@@ -226,6 +255,7 @@ async def _new_pet(hub, config: ConfigType, labels: ConfigType, options: list[st
     inside_conf = binary_sensor.binary_sensor_schema()(
         {CONF_ID: f"{prefix}_inside", CONF_NAME: f"{name} {labels[CONF_INSIDE]}"}
     )
+    _set_device(inside_conf, device_id)
     cg.add(pet.set_inside(await binary_sensor.new_binary_sensor(inside_conf)))
 
     movement_conf = text_sensor.text_sensor_schema(device_class=DEVICE_CLASS_TIMESTAMP)(
@@ -234,6 +264,7 @@ async def _new_pet(hub, config: ConfigType, labels: ConfigType, options: list[st
             CONF_NAME: f"{name} {labels[CONF_LAST_MOVEMENT]}",
         }
     )
+    _set_device(movement_conf, device_id)
     cg.add(pet.set_last_movement(await text_sensor.new_text_sensor(movement_conf)))
     return pet
 
@@ -303,5 +334,6 @@ async def to_code(config: ConfigType) -> None:
             pet_conf,
             config[CONF_PET_LABELS],
             config[CONF_PROFILE_OPTIONS],
+            config.get(CONF_FLAP_DEVICE_ID),
         )
         cg.add(var.add_pet(pet))

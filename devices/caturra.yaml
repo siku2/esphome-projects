@@ -4,6 +4,7 @@ packages:
     vars:
       name: "bean-caturra"
       friendly_name: "Katzenklappe Hub"
+      flap_name: "Katzenklappe"
       language: "de"
       pets:
       - name: "Lemmi"
