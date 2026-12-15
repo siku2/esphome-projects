@@ -296,6 +296,25 @@
                 touch "$out"
               '';
 
+          test-surenet-hub =
+            pkgs.runCommand "check-test-surenet-hub"
+              {
+                nativeBuildInputs = [ pkgs.stdenv.cc ];
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = ./components/surenet_hub;
+                };
+              }
+              ''
+                dir="$src/components/surenet_hub"
+                for test in "$dir"/tests/*_test.cpp; do
+                  name="$(basename "$test" .cpp)"
+                  g++ -std=c++17 -Wall -Wextra -Werror -o "$name" "$dir"/surenet_*.cpp "$dir"/flap*.cpp "$test"
+                  ./"$name"
+                done
+                touch "$out"
+              '';
+
           test-ir-media-player =
             pkgs.runCommand "check-test-ir-media-player"
               {
