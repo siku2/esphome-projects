@@ -1,0 +1,113 @@
+#pragma once
+
+#ifdef USE_ESP32
+
+#include <string>
+
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/button/button.h"
+#include "esphome/components/datetime/time_entity.h"
+#include "esphome/components/select/select.h"
+#include "esphome/components/sensor/sensor.h"
+#include "esphome/components/switch/switch.h"
+#include "esphome/components/text/text.h"
+#include "esphome/components/text_sensor/text_sensor.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/preferences.h"
+#include "flap_codec.h"
+
+namespace esphome::surenet_hub {
+
+class SurenetHub;
+class Pet;
+
+class LockModeSelect : public select::Select, public Parented<SurenetHub> {
+ public:
+  void restore();
+  /// Shows the mode that the flap reports.
+  void show(size_t index);
+
+ protected:
+  void control(size_t index) override;
+  ESPPreferenceObject pref_;
+};
+
+class PetProfileSelect : public select::Select, public Parented<Pet> {
+ public:
+  void restore();
+
+ protected:
+  void control(size_t index) override;
+  ESPPreferenceObject pref_;
+};
+
+class PetChipText : public text::Text, public Parented<Pet> {
+ public:
+  void restore();
+  void show(const std::string &value);
+
+ protected:
+  void control(const std::string &value) override;
+  ESPPreferenceObject pref_;
+};
+
+class UnpairButton : public button::Button, public Parented<SurenetHub> {
+ protected:
+  void press_action() override;
+};
+
+template<void (SurenetHub::*Handler)(bool)> class HubSwitch : public switch_::Switch, public Parented<SurenetHub> {
+ protected:
+  void write_state(bool state) override { (this->parent_->*Handler)(state); }
+};
+
+#ifdef USE_DATETIME_TIME
+class CurfewTime : public datetime::TimeEntity, public Parented<SurenetHub> {
+ public:
+  void restore(uint8_t hour, uint8_t minute);
+
+ protected:
+  void control(const datetime::TimeCall &call) override;
+  ESPPreferenceObject pref_;
+};
+#endif
+
+/// One pet with its entities and chip number.
+class Pet {
+ public:
+  void set_hub(SurenetHub *hub) { this->hub_ = hub; }
+  void set_name(const char *name) { this->name_ = name; }
+  void set_slot(uint8_t slot) { this->slot_ = slot; }
+  void set_chip(PetChipText *chip) { this->chip_ = chip; }
+  void set_profile(PetProfileSelect *profile) { this->profile_ = profile; }
+  void set_inside(binary_sensor::BinarySensor *inside) { this->inside_ = inside; }
+  void set_last_movement(text_sensor::TextSensor *last_movement) { this->last_movement_ = last_movement; }
+
+  const char *name() const { return this->name_; }
+  uint8_t slot() const { return this->slot_; }
+  bool has_tag() const { return this->has_tag_; }
+  const surenet::TagCode &tag() const { return this->tag_; }
+  uint8_t profile_byte() const;
+
+  void setup();
+  void set_chip_text(const std::string &text);
+  void set_profile_index(size_t index);
+  void on_movement(bool inside, int64_t time);
+
+ protected:
+  SurenetHub *hub_{nullptr};
+  const char *name_{""};
+  uint8_t slot_{0};
+  PetChipText *chip_{nullptr};
+  PetProfileSelect *profile_{nullptr};
+  binary_sensor::BinarySensor *inside_{nullptr};
+  text_sensor::TextSensor *last_movement_{nullptr};
+  ESPPreferenceObject inside_pref_;
+  surenet::TagCode tag_{};
+  bool has_tag_{false};
+  size_t profile_index_{0};
+};
+
+}  // namespace esphome::surenet_hub
+
+#endif

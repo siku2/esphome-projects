@@ -1,0 +1,12 @@
+packages:
+  project: !include
+    file: "../projects/surenet-hub/esp32.yaml"
+    vars:
+      name: "bean-liberica"
+      friendly_name: "Katzenklappe Hub"
+      language: "de"
+      pets:
+      - name: "Lemmi"
+        slot: 1
+      - name: "Minka"
+        slot: 2

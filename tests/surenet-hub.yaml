@@ -1,0 +1,16 @@
+packages:
+  project: !include
+    file: ../projects/surenet-hub/esp32.yaml
+    vars:
+      name: "test-surenet-hub"
+      friendly_name: "Test SureNet Hub"
+      language: "de"
+      pets:
+      - name: "Lemmi"
+        slot: 1
+      - name: "Minka"
+        slot: 2
+
+      components_source:
+        type: "local"
+        path: "../components"
