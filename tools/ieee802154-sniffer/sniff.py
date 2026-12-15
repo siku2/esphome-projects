@@ -132,7 +132,13 @@ def main() -> None:
         pcap = None
     rotate_at = time.monotonic() + args.rotate if args.rotate else None
 
-    port = serial.Serial(args.port, timeout=0.05)
+    # DTR and RTS drive the reset and boot pins of the USB-Serial/JTAG port.
+    # pyserial asserts both on open, which can put the chip into download mode.
+    port = serial.Serial(timeout=0.05)
+    port.port = args.port
+    port.dtr = False
+    port.rts = False
+    port.open()
     # The device buffers records while no host is reading. Their timestamps
     # would anchor the clock wrong.
     drain_until = time.monotonic() + 0.5
