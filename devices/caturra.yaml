@@ -3,7 +3,7 @@ packages:
     file: "../projects/surenet-hub/esp32.yaml"
     vars:
       name: "bean-caturra"
-      friendly_name: "Katzenklappe Hub"
+      friendly_name: "Caturra"
       flap_name: "Katzenklappe"
       language: "de"
       pets:
