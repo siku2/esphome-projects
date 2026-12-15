@@ -22,6 +22,7 @@ enum class ItemKind : uint8_t {
   PAIRING,
   UNPAIR,
   TIME_VALID,
+  RADIO,
 };
 
 /// An item for the hub task. Radio frames and commands share one queue so that the task has one place to wait.

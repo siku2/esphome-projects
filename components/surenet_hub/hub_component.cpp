@@ -84,10 +84,11 @@ void SurenetHub::setup() {
     this->mark_failed();
     return;
   }
+  wifi::global_wifi_component->add_connect_state_listener(this);
   this->time_->add_on_time_sync_callback([this]() { this->on_time_sync_(); });
   if (this->time_->now().is_valid())
     this->on_time_sync_();
-  ESP_LOGI(TAG, "Provisioned, the radio is on channel %u", this->channel_);
+  ESP_LOGI(TAG, "Provisioned, the radio starts on channel %u once Wi-Fi is connected", this->channel_);
 }
 
 void SurenetHub::loop() {
@@ -100,8 +101,10 @@ void SurenetHub::dump_config() {
                 "SureNet Hub:\n"
                 "  Provisioned: %s\n"
                 "  Channel: %u\n"
-                "  Pets: %u",
-                YESNO(this->provisioned_state_), this->channel_, static_cast<unsigned>(this->pets_.size()));
+                "  Pets: %u\n"
+                "  Radio: %s",
+                YESNO(this->provisioned_state_), this->channel_, static_cast<unsigned>(this->pets_.size()),
+                ONOFF(this->task_ != nullptr && this->task_->radio().running()));
   LOG_BINARY_SENSOR("  ", "Provisioned", this->provisioned_);
   LOG_BINARY_SENSOR("  ", "Flap Connected", this->flap_connected_);
   LOG_SENSOR("  ", "Battery Voltage", this->battery_voltage_);
@@ -112,6 +115,14 @@ void SurenetHub::dump_config() {
 void SurenetHub::on_shutdown() {
   if (this->counter_dirty_ && store_counter(this->counter_))
     this->counter_dirty_ = false;
+  // A soft reset with 802.15.4 still on leaves Wi-Fi unable to scan until the next power cycle.
+  if (this->task_ != nullptr && this->task_->radio().running()) {
+    TaskItem item;
+    item.kind = ItemKind::RADIO;
+    this->post_(item);
+    for (int i = 0; i < 20 && this->task_->radio().running(); i++)
+      delay(5);
+  }
 }
 
 bool SurenetHub::provision(const std::string &hub_eui, int32_t pan_id, const std::string &key_mask,
@@ -154,6 +165,13 @@ void SurenetHub::clear_provisioning() {
 void SurenetHub::restart_() {
   global_preferences->sync();
   this->set_timeout(RESTART_DELAY_MS, []() { App.safe_reboot(); });
+}
+
+void SurenetHub::on_wifi_connect_state(StringRef ssid, std::span<const uint8_t, 6> bssid) {
+  TaskItem item;
+  item.kind = ItemKind::RADIO;
+  item.value = ssid.empty() ? 0 : 1;
+  this->post_(item);
 }
 
 bool SurenetHub::post_(const TaskItem &item) {

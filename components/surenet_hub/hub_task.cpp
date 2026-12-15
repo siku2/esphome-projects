@@ -44,8 +44,6 @@ bool HubTask::start() {
   this->queue_ = xQueueCreate(QUEUE_LENGTH, sizeof(TaskItem));
   if (this->queue_ == nullptr)
     return false;
-  if (!this->radio_.start(this->queue_, this->settings_.hub.eui, this->settings_.hub.pan_id, this->settings_.channel))
-    return false;
   return xTaskCreate(&HubTask::task_entry_, "surenet_hub", STACK_SIZE, this, PRIORITY, nullptr) == pdPASS;
 }
 
@@ -113,6 +111,17 @@ void HubTask::handle_(const TaskItem &item) {
       this->last_now_us_ = std::max(monotonic_us(), this->last_now_us_);
       ESP_LOGI(TAG, "Unpairing the flap at its next awake report");
       this->hub_.unpair_device(this->settings_.flap_eui, this->last_now_us_);
+      break;
+    case ItemKind::RADIO:
+      if (item.value == 0) {
+        this->radio_.stop();
+        ESP_LOGI(TAG, "Radio off");
+      } else if (this->radio_.start(this->queue_, this->settings_.hub.eui, this->settings_.hub.pan_id,
+                                    this->settings_.channel)) {
+        ESP_LOGI(TAG, "Radio on, channel %u", this->settings_.channel);
+      } else {
+        ESP_LOGE(TAG, "Radio start failed");
+      }
       break;
     case ItemKind::TIME_VALID: {
       std::vector<TaskItem> deferred;

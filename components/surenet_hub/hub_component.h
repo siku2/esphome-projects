@@ -13,6 +13,7 @@
 #include "esphome/components/task_util/task_util.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"
+#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/component.h"
 #include "hub_entities.h"
 #include "hub_messages.h"
@@ -20,13 +21,15 @@
 
 namespace esphome::surenet_hub {
 
-class SurenetHub : public Component {
+/// The radio only runs while Wi-Fi is connected. Wi-Fi cannot scan or associate while 802.15.4 listens.
+class SurenetHub : public Component, public wifi::WiFiConnectStateListener {
  public:
   SurenetHub();
 
   void setup() override;
   void loop() override;
   void dump_config() override;
+  void on_wifi_connect_state(StringRef ssid, std::span<const uint8_t, 6> bssid) override;
   void on_shutdown() override;
 
   void set_time(time::RealTimeClock *time) { this->time_ = time; }

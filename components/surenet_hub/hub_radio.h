@@ -6,6 +6,7 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -19,6 +20,8 @@ class Radio {
  public:
   /// The EUI is in air order. Queue items have the kind FRAME.
   bool start(QueueHandle_t rx_queue, const surenet::Eui64 &eui, uint16_t pan_id, uint8_t channel);
+  void stop();
+  bool running() const { return this->running_.load(std::memory_order_relaxed); }
   /// Blocks until the driver reports the result. Call it from one task only.
   bool transmit(const uint8_t *psdu, size_t length);
 
@@ -30,6 +33,7 @@ class Radio {
   SemaphoreHandle_t transmit_done_{nullptr};
   uint8_t frame_[1 + MAX_PSDU_LENGTH];
   uint32_t transmit_failures_{0};
+  std::atomic<bool> running_{false};
 };
 
 }  // namespace esphome::surenet_hub

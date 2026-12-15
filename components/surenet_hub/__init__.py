@@ -10,6 +10,7 @@ from esphome.components import (
     switch,
     text,
     text_sensor,
+    wifi,
 )
 from esphome.components import time as time_
 from esphome.components.esp32 import (
@@ -50,7 +51,7 @@ AUTO_LOAD = [
     "text",
     "text_sensor",
 ]
-DEPENDENCIES = ["esp32", "time"]
+DEPENDENCIES = ["esp32", "time", "wifi"]
 
 CONF_LOCK_MODE_OPTIONS = "lock_mode_options"
 CONF_PROFILE_OPTIONS = "profile_options"
@@ -270,6 +271,7 @@ async def _new_pet(
 
 
 async def to_code(config: ConfigType) -> None:
+    wifi.request_wifi_connect_state_listener()
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
