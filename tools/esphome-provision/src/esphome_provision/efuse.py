@@ -9,13 +9,15 @@ from esphome_provision.common import ProvisionError
 
 EfuseValue = bool | str
 
+_SAFETY_NAMES_S3_C6 = [
+    "SPI_BOOT_CRYPT_CNT",
+    "SECURE_BOOT_EN",
+    "DIS_DOWNLOAD_MODE",
+    "ENABLE_SECURITY_DOWNLOAD",
+]
 SAFETY_NAMES = {
-    "esp32s3": [
-        "SPI_BOOT_CRYPT_CNT",
-        "SECURE_BOOT_EN",
-        "DIS_DOWNLOAD_MODE",
-        "ENABLE_SECURITY_DOWNLOAD",
-    ],
+    "esp32s3": _SAFETY_NAMES_S3_C6,
+    "esp32c6": _SAFETY_NAMES_S3_C6,
 }
 HEX_BYTES = re.compile(r"(?:[0-9a-fA-F]{2} ){31}[0-9a-fA-F]{2}")
 ACCESS = r"(?:R/W|R/-|-/W|-/-)"
