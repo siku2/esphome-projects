@@ -87,9 +87,7 @@ def resolve(args: argparse.Namespace) -> tuple[str, str]:
     return host, credentials.key
 
 
-async def run(
-    host: str, key: str, action: str, values: ExecuteServiceDataType
-) -> bool:
+async def run(host: str, key: str, action: str, values: ExecuteServiceDataType) -> bool:
     api.quiet_api_logging()
     factory = api.session_factory(
         host, key, mac=None, project_name=PROJECT_NAME, default_timeout=30
