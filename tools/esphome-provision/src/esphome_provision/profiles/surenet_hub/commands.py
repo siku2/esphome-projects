@@ -88,10 +88,9 @@ def resolve(args: argparse.Namespace) -> tuple[str, str]:
 
 
 async def run(
-    args: argparse.Namespace, action: str, values: ExecuteServiceDataType
+    host: str, key: str, action: str, values: ExecuteServiceDataType
 ) -> bool:
     api.quiet_api_logging()
-    host, key = resolve(args)
     factory = api.session_factory(
         host, key, mac=None, project_name=PROJECT_NAME, default_timeout=30
     )
@@ -108,14 +107,16 @@ def cmd_provision(args: argparse.Namespace) -> None:
     values = provision_values(
         args.hub_eui, args.pan_id, args.key_mask_file, args.flap_eui, args.hub_counter
     )
-    provisioned = asyncio.run(run(args, "provision", values))
+    host, key = resolve(args)
+    provisioned = asyncio.run(run(host, key, "provision", values))
     report(provisioned)
     if not provisioned:
         raise ProvisionError("The device reports that it is not provisioned")
 
 
 def cmd_clear(args: argparse.Namespace) -> None:
-    report(asyncio.run(run(args, "clear_provisioning", {})))
+    host, key = resolve(args)
+    report(asyncio.run(run(host, key, "clear_provisioning", {})))
 
 
 def add_subcommands(
