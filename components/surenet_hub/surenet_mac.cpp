@@ -27,7 +27,8 @@ size_t addr_size(uint8_t mode) { return mode == kAddrExtended ? 8 : mode == kAdd
 }  // namespace
 
 bool parse_mac_frame(const uint8_t *psdu, size_t len, MacFrame &out) {
-  if (len < 3 || len > kMaxPsdu) return false;
+  if (len < 3 || len > kMaxPsdu)
+    return false;
   out = MacFrame{};
   out.fcf = get16(psdu);
   out.frame_type = out.fcf & 7;
@@ -37,12 +38,14 @@ bool parse_mac_frame(const uint8_t *psdu, size_t len, MacFrame &out) {
   bool compress = out.fcf & 0x40;
   out.dst_mode = (out.fcf >> 10) & 3;
   out.src_mode = (out.fcf >> 14) & 3;
-  if (out.dst_mode == 1 || out.src_mode == 1) return false;
+  if (out.dst_mode == 1 || out.src_mode == 1)
+    return false;
   out.dsn = psdu[2];
   size_t pos = 3;
-  size_t need = addr_size(out.dst_mode) + addr_size(out.src_mode) + (out.dst_mode ? 2 : 0) +
-                (out.src_mode && !compress ? 2 : 0);
-  if (len < pos + need) return false;
+  size_t need =
+      addr_size(out.dst_mode) + addr_size(out.src_mode) + (out.dst_mode ? 2 : 0) + (out.src_mode && !compress ? 2 : 0);
+  if (len < pos + need)
+    return false;
   if (out.dst_mode) {
     out.dst_pan = get16(psdu + pos);
     pos += 2;
@@ -107,14 +110,16 @@ size_t build_association_response(uint8_t *out, uint8_t dsn, uint16_t pan, const
 size_t build_data_frame(uint8_t *out, uint8_t dsn, uint16_t pan, const Eui64 &dst, const Eui64 &src,
                         const uint8_t *payload, size_t payload_len) {
   constexpr size_t kHeader = 2 + 1 + 2 + 8 + 8;
-  if (kHeader + payload_len > kMaxPsdu) return 0;
+  if (kHeader + payload_len > kMaxPsdu)
+    return 0;
   uint8_t *p = out;
   put16(p, kFcfData);
   *p++ = dsn;
   put16(p, pan);
   put_eui(p, dst);
   put_eui(p, src);
-  if (payload_len) std::memcpy(p, payload, payload_len);
+  if (payload_len)
+    std::memcpy(p, payload, payload_len);
   return kHeader + payload_len;
 }
 

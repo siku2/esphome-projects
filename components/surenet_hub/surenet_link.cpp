@@ -58,9 +58,11 @@ Hub::Hub(const HubConfig &config, Transmit &tx, RandomSource &random, Listener &
     : cfg_(config), tx_(tx), random_(random), listener_(listener) {}
 
 Hub::Device *Hub::find(const Eui64 &mac) {
-  if (is_zero(mac)) return nullptr;
+  if (is_zero(mac))
+    return nullptr;
   for (auto &d : devices_) {
-    if (d.used && d.mac == mac) return &d;
+    if (d.used && d.mac == mac)
+      return &d;
   }
   return nullptr;
 }
@@ -75,7 +77,8 @@ Hub::Device *Hub::find_paired(const Eui64 &mac) {
 void Hub::receive(uint64_t now_us, const uint8_t *psdu, size_t len, int8_t rssi, uint8_t lqi) {
   now_ = now_us;
   MacFrame f;
-  if (!parse_mac_frame(psdu, len, f) || f.security) return;
+  if (!parse_mac_frame(psdu, len, f) || f.security)
+    return;
   if (f.frame_type == kMacCommand) {
     handle_command(f);
   } else if (f.frame_type == kMacData && !mac_filter_.is_duplicate(f)) {
@@ -113,10 +116,13 @@ uint64_t Hub::next_deadline() const {
     default:
       break;
   }
-  if (unpair_ == Unpair::Wait) at(unpair_timer_ + kUnpairWait);
-  if (pairing_active_) at(pairing_start_ + kPairingWindow);
+  if (unpair_ == Unpair::Wait)
+    at(unpair_timer_ + kUnpairWait);
+  if (pairing_active_)
+    at(pairing_start_ + kPairingWindow);
   for (const auto &d : devices_) {
-    if (d.used && d.online) at(d.last_heard + kOfflineTime);
+    if (d.used && d.online)
+      at(d.last_heard + kOfflineTime);
   }
   return t;
 }
@@ -139,7 +145,8 @@ void Hub::scan_offline() {
 
 void Hub::set_pairing(bool on, uint64_t now_us) {
   now_ = now_us;
-  if (on == pairing_active_) return;
+  if (on == pairing_active_)
+    return;
   pairing_active_ = on;
   pairing_start_ = now_us;
   listener_.on_pairing_changed(on);
@@ -148,17 +155,23 @@ void Hub::set_pairing(bool on, uint64_t now_us) {
 void Hub::transmit_mac(const uint8_t *psdu, size_t len) { tx_.transmit(psdu, len); }
 
 void Hub::handle_command(const MacFrame &f) {
-  if (f.payload_len < 1 || f.src_mode != kAddrExtended) return;
-  if (f.dst_pan != 0xffff && f.dst_pan != cfg_.pan_id) return;
-  if (f.dst_mode == kAddrExtended && f.dst_ext != cfg_.eui) return;
-  if (f.payload[0] == kCmdBeaconRequest) handle_beacon_request(f);
-  if (f.payload[0] == kCmdAssociationRequest && f.dst_mode == kAddrExtended) handle_association_request(f);
+  if (f.payload_len < 1 || f.src_mode != kAddrExtended)
+    return;
+  if (f.dst_pan != 0xffff && f.dst_pan != cfg_.pan_id)
+    return;
+  if (f.dst_mode == kAddrExtended && f.dst_ext != cfg_.eui)
+    return;
+  if (f.payload[0] == kCmdBeaconRequest)
+    handle_beacon_request(f);
+  if (f.payload[0] == kCmdAssociationRequest && f.dst_mode == kAddrExtended)
+    handle_association_request(f);
 }
 
 void Hub::handle_beacon_request(const MacFrame &f) {
   uint8_t info = f.payload_len >= 2 ? f.payload[1] : 0;
   beacon_variant_ = (info & 0x20) ? 2 : 1;
-  if (!pairing_active_ && !find_paired(f.src_ext)) return;
+  if (!pairing_active_ && !find_paired(f.src_ext))
+    return;
   uint8_t psdu[kMaxPsdu];
   size_t n = build_beacon(psdu, bsn_++, cfg_.pan_id, cfg_.eui, pairing_active_, beacon_variant_);
   transmit_mac(psdu, n);
@@ -166,7 +179,8 @@ void Hub::handle_beacon_request(const MacFrame &f) {
 
 uint16_t Hub::allocate_short_address(const Eui64 &mac) {
   for (size_t i = 0; i < short_addresses_.size(); i++) {
-    if (short_addresses_[i] == mac) return static_cast<uint16_t>(i + 1);
+    if (short_addresses_[i] == mac)
+      return static_cast<uint16_t>(i + 1);
   }
   for (size_t i = 0; i < short_addresses_.size(); i++) {
     if (is_zero(short_addresses_[i])) {
@@ -178,7 +192,8 @@ uint16_t Hub::allocate_short_address(const Eui64 &mac) {
 }
 
 void Hub::handle_association_request(const MacFrame &f) {
-  if (!pairing_active_ && !find_paired(f.src_ext)) return;
+  if (!pairing_active_ && !find_paired(f.src_ext))
+    return;
   uint8_t product_type = f.payload_len >= 3 ? f.payload[2] : 0;
   uint8_t device_rssi = f.payload_len >= 4 ? f.payload[3] : 0;
   uint16_t short_address = allocate_short_address(f.src_ext);
@@ -186,7 +201,8 @@ void Hub::handle_association_request(const MacFrame &f) {
   size_t n = build_association_response(psdu, dsn_++, cfg_.pan_id, f.src_ext, cfg_.eui,
                                         short_address ? short_address : 0xffff, short_address ? 0 : 1);
   transmit_mac(psdu, n);
-  if (!short_address) return;
+  if (!short_address)
+    return;
   set_pairing(false, now_);
   device_associated(f.src_ext, product_type, device_rssi);
 }
@@ -201,7 +217,8 @@ bool Hub::device_associated(const Eui64 &mac, uint8_t product_type, uint8_t devi
       }
     }
   }
-  if (!d) return false;
+  if (!d)
+    return false;
   if (!d->used) {
     *d = Device{};
     d->used = true;
@@ -222,16 +239,19 @@ bool Hub::device_associated(const Eui64 &mac, uint8_t product_type, uint8_t devi
 void Hub::new_key(Device &d) { random_.random_key(d.key); }
 
 void Hub::count_error(Device &d) {
-  if (d.crc_errors < kMaxCrcErrors) d.crc_errors++;
+  if (d.crc_errors < kMaxCrcErrors)
+    d.crc_errors++;
 }
 
 int Hub::send_frame(uint8_t type, const Eui64 &dst, const uint8_t *payload, size_t len, int seq) {
-  if (len > kMaxFramePayload) return -1;
+  if (len > kMaxFramePayload)
+    return -1;
   uint8_t msdu[2 + kMaxFramePayload];
   uint8_t number = seq < 0 ? hub_seq_++ : static_cast<uint8_t>(seq);
   msdu[0] = type;
   msdu[1] = number;
-  if (len) std::memcpy(msdu + 2, payload, len);
+  if (len)
+    std::memcpy(msdu + 2, payload, len);
   if (type == kTypeData && current_ < kMaxDevices) {
     Device &d = devices_[current_];
     legacy_stream(msdu + 2, len, d.key);
@@ -239,7 +259,8 @@ int Hub::send_frame(uint8_t type, const Eui64 &dst, const uint8_t *payload, size
   }
   uint8_t psdu[kMaxPsdu];
   size_t n = build_data_frame(psdu, dsn_++, cfg_.pan_id, dst, cfg_.eui, msdu, len + 2);
-  if (!n) return -1;
+  if (!n)
+    return -1;
   transmit_mac(psdu, n);
   return number;
 }
@@ -250,13 +271,17 @@ void Hub::send_ack(uint8_t type, const Eui64 &dst, uint8_t seq, uint8_t result) 
 }
 
 void Hub::handle_data(const MacFrame &f, int8_t rssi, uint8_t lqi) {
-  if (f.src_mode != kAddrExtended || f.dst_mode != kAddrExtended || f.dst_pan != cfg_.pan_id) return;
+  if (f.src_mode != kAddrExtended || f.dst_mode != kAddrExtended || f.dst_pan != cfg_.pan_id)
+    return;
   Eui64 broadcast;
   broadcast.fill(0xff);
-  if (f.dst_ext != cfg_.eui && !is_zero(f.dst_ext) && f.dst_ext != broadcast) return;
-  if (f.payload_len < 2) return;
+  if (f.dst_ext != cfg_.eui && !is_zero(f.dst_ext) && f.dst_ext != broadcast)
+    return;
+  if (f.payload_len < 2)
+    return;
   Device *d = find_paired(f.src_ext);
-  if (!d || !d->associated) return;
+  if (!d || !d->associated)
+    return;
 
   uint8_t type = f.payload[0];
   uint8_t seq = f.payload[1];
@@ -274,7 +299,8 @@ void Hub::handle_data(const MacFrame &f, int8_t rssi, uint8_t lqi) {
   if (hit.found) {
     // A refused message is evaluated again. The original kept refusing every repeat.
     if (type != kTypeData || hit.result != kResultRefused) {
-      if (type == kTypeData) send_ack(kTypeAckData, d->mac, seq, hit.result);
+      if (type == kTypeData)
+        send_ack(kTypeAckData, d->mac, seq, hit.result);
       return;
     }
     reevaluation = true;
@@ -284,10 +310,12 @@ void Hub::handle_data(const MacFrame &f, int8_t rssi, uint8_t lqi) {
 
   switch (type) {
     case kTypeAckData:
-      if (len >= 2) ack_data_.store(now_, body[0], body[1]);
+      if (len >= 2)
+        ack_data_.store(now_, body[0], body[1]);
       break;
     case kTypeAckControl:
-      if (len >= 2) ack_control_.store(now_, body[0], body[1]);
+      if (len >= 2)
+        ack_control_.store(now_, body[0], body[1]);
       break;
     case kTypeAwake:
       handle_awake(*d, body, len, rssi, lqi);
@@ -302,7 +330,8 @@ void Hub::handle_data(const MacFrame &f, int8_t rssi, uint8_t lqi) {
       if (len >= 2) {
         uint8_t result = kResultOk;
         if (body[0] == d->product_type) {
-          if (body[1] == 3) d->key_renewal = true;
+          if (body[1] == 3)
+            d->key_renewal = true;
         } else {
           result = kResultRefused;
         }
@@ -318,7 +347,8 @@ void Hub::handle_data(const MacFrame &f, int8_t rssi, uint8_t lqi) {
 }
 
 void Hub::handle_awake(Device &d, const uint8_t *body, size_t len, int8_t rssi, uint8_t lqi) {
-  if (len < 6) return;
+  if (len < 6)
+    return;
   uint8_t mode = body[0];
   AwakeReport report;
   report.mode = mode;
@@ -341,7 +371,8 @@ void Hub::handle_awake(Device &d, const uint8_t *body, size_t len, int8_t rssi, 
     d.associated = false;
     unpair_mask_ |= uint64_t{1} << index_of(&d);
   }
-  if (mode == kAwakeDfu || mode == kAwakeCleared) mode = kAwakeNoData;
+  if (mode == kAwakeDfu || mode == kAwakeCleared)
+    mode = kAwakeNoData;
   d.awake_mode = mode;
   d.device_rssi = body[5];
   d.link_quality = lqi;
@@ -361,7 +392,8 @@ void Hub::handle_app_frame(Device &d, uint8_t seq, const uint8_t *body, size_t l
   std::memcpy(plain, body, len);
   legacy_stream(plain, len, d.key);
   // The same ciphertext again tells an attacker nothing new, so a repeat does not age the key.
-  if (!reevaluation) d.frame_count += 2;
+  if (!reevaluation)
+    d.frame_count += 2;
   size_t plain_len = plain[2];
   if (plain_len < 5 || plain_len > len || xor_checksum(plain, plain_len - 1) != plain[plain_len - 1]) {
     count_error(d);
@@ -375,7 +407,8 @@ void Hub::handle_app_frame(Device &d, uint8_t seq, const uint8_t *body, size_t l
     count_error(d);
   } else {
     uint16_t cmd = static_cast<uint16_t>(plain[0] | plain[1] << 8);
-    if (listener_.on_app_message(d.mac, cmd, plain + 4, plain_len - 5)) result = kResultOk;
+    if (listener_.on_app_message(d.mac, cmd, plain + 4, plain_len - 5))
+      result = kResultOk;
   }
   send_ack(kTypeAckData, d.mac, seq, result);
   dedupe_.set_result(now_, d.mac, seq, result);
@@ -389,7 +422,8 @@ size_t build_app_message(uint8_t *msg, uint16_t cmd, const std::vector<uint8_t> 
   msg[1] = static_cast<uint8_t>(cmd >> 8);
   msg[2] = static_cast<uint8_t>(total);
   msg[3] = static_cast<uint8_t>(total >> 8);
-  if (!body.empty()) std::memcpy(msg + 4, body.data(), body.size());
+  if (!body.empty())
+    std::memcpy(msg + 4, body.data(), body.size());
   msg[total - 1] = xor_checksum(msg, total - 1);
   return total;
 }
@@ -397,7 +431,8 @@ size_t build_app_message(uint8_t *msg, uint16_t cmd, const std::vector<uint8_t> 
 }  // namespace
 
 bool Hub::queue_app_message(const Eui64 &device, uint16_t cmd, const std::vector<uint8_t> &body) {
-  if (!find_paired(device) || body.size() + 5 > kPendingMessageMax) return false;
+  if (!find_paired(device) || body.size() + 5 > kPendingMessageMax)
+    return false;
   uint8_t msg[kPendingMessageMax];
   size_t total = build_app_message(msg, cmd, body);
   pending_.store(device, msg, total);
@@ -405,7 +440,8 @@ bool Hub::queue_app_message(const Eui64 &device, uint16_t cmd, const std::vector
 }
 
 bool Hub::cancel_app_message(const Eui64 &device, uint16_t cmd, const std::vector<uint8_t> &body) {
-  if (body.size() + 5 > kPendingMessageMax) return false;
+  if (body.size() + 5 > kPendingMessageMax)
+    return false;
   uint8_t msg[kPendingMessageMax];
   size_t total = build_app_message(msg, cmd, body);
   return pending_.release(device, msg, total);
@@ -415,9 +451,11 @@ void Hub::clear_app_messages(const Eui64 &device) { pending_.clear_device(device
 
 void Hub::restore_devices(const std::vector<KnownDevice> &devices) {
   for (const auto &k : devices) {
-    if (is_zero(k.mac) || find(k.mac)) continue;
+    if (is_zero(k.mac) || find(k.mac))
+      continue;
     for (auto &d : devices_) {
-      if (d.used) continue;
+      if (d.used)
+        continue;
       d = Device{};
       d.used = true;
       d.paired = true;
@@ -433,21 +471,25 @@ void Hub::restore_devices(const std::vector<KnownDevice> &devices) {
 std::vector<KnownDevice> Hub::known_devices() const {
   std::vector<KnownDevice> out;
   for (const auto &d : devices_) {
-    if (d.used && d.paired) out.push_back({d.mac, d.product_type});
+    if (d.used && d.paired)
+      out.push_back({d.mac, d.product_type});
   }
   return out;
 }
 
 bool Hub::add_device(const Eui64 &mac, uint8_t product_type) {
-  if (is_zero(mac)) return false;
+  if (is_zero(mac))
+    return false;
   bool ok = device_associated(mac, product_type, 0);
-  if (ok) run();
+  if (ok)
+    run();
   return ok;
 }
 
 bool Hub::remove_device(const Eui64 &mac) {
   Device *d = find(mac);
-  if (!d) return false;
+  if (!d)
+    return false;
   wipe(index_of(d));
   listener_.on_devices_changed();
   return true;
@@ -456,7 +498,8 @@ bool Hub::remove_device(const Eui64 &mac) {
 void Hub::unpair_device(const Eui64 &mac, uint64_t now_us) {
   now_ = now_us;
   Device *d = find(mac);
-  if (!d) return;
+  if (!d)
+    return;
   unpair_mask_ |= uint64_t{1} << index_of(d);
   run();
 }
@@ -473,30 +516,40 @@ bool Hub::is_online(const Eui64 &mac) const {
 
 size_t Hub::device_count() const {
   size_t n = 0;
-  for (const auto &d : devices_) n += d.used && d.paired;
+  for (const auto &d : devices_)
+    n += d.used && d.paired;
   return n;
 }
 
 bool Hub::device_state(const Eui64 &mac, uint8_t *counter, bool *key_renewal, Key16 *key) const {
   const Device *d = find(mac);
-  if (!d) return false;
-  if (counter) *counter = d->counter;
-  if (key_renewal) *key_renewal = d->key_renewal;
-  if (key) *key = d->key;
+  if (!d)
+    return false;
+  if (counter)
+    *counter = d->counter;
+  if (key_renewal)
+    *key_renewal = d->key_renewal;
+  if (key)
+    *key = d->key;
   return true;
 }
 
 void Hub::set_device_state(const Eui64 &mac, const uint8_t *counter, const bool *key_renewal, const Key16 *key) {
   Device *d = find(mac);
-  if (!d) return;
-  if (counter) d->counter = *counter;
-  if (key_renewal) d->key_renewal = *key_renewal;
-  if (key) d->key = *key;
+  if (!d)
+    return;
+  if (counter)
+    d->counter = *counter;
+  if (key_renewal)
+    d->key_renewal = *key_renewal;
+  if (key)
+    d->key = *key;
 }
 
 void Hub::wipe(size_t index) {
   Device &d = devices_[index];
-  if (!d.used) return;
+  if (!d.used)
+    return;
   Eui64 mac = d.mac;
   pending_.clear_device(mac);
   d = Device{};
@@ -507,12 +560,14 @@ void Hub::run() {
   for (int guard = 0; guard < 10000; guard++) {
     bool progress = conversation_step();
     progress |= unpair_step();
-    if (!progress) return;
+    if (!progress)
+      return;
   }
 }
 
 bool Hub::conversation_step() {
-  if (conv_ == Conv::Idle) return false;
+  if (conv_ == Conv::Idle)
+    return false;
   if (conv_ != Conv::Select && !devices_[current_].used) {
     conv_ = Conv::Select;
     return true;
@@ -526,7 +581,8 @@ bool Hub::conversation_step() {
       }
       if (current_ >= kMaxDevices) {
         for (auto &x : devices_) {
-          if (x.frame_count > kFramesPerKey) x.key_renewal = true;
+          if (x.frame_count > kFramesPerKey)
+            x.key_renewal = true;
         }
         current_ = 0;
         conv_ = Conv::Idle;
@@ -671,12 +727,14 @@ bool Hub::conversation_step() {
 bool Hub::unpair_step() {
   switch (unpair_) {
     case Unpair::Idle:
-      if (!unpair_mask_) return false;
+      if (!unpair_mask_)
+        return false;
       unpair_index_ = 0;
       unpair_ = Unpair::Scan;
       return true;
     case Unpair::Scan: {
-      while (unpair_index_ < kMaxDevices && !((unpair_mask_ >> unpair_index_) & 1)) unpair_index_++;
+      while (unpair_index_ < kMaxDevices && !((unpair_mask_ >> unpair_index_) & 1))
+        unpair_index_++;
       if (unpair_index_ >= kMaxDevices) {
         unpair_ = Unpair::Save;
         return true;

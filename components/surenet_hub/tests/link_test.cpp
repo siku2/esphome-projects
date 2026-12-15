@@ -31,8 +31,7 @@ struct Rig {
   }
 
   void awake(uint8_t mode, uint8_t frame_seq) {
-    flap.send(hub, kHub, kPan, now, 0x08, frame_seq,
-              {mode, 162, 12, 30, 0, 25, 1, 0, 2, 0, 3, 0});
+    flap.send(hub, kHub, kPan, now, 0x08, frame_seq, {mode, 162, 12, 30, 0, 25, 1, 0, 2, 0, 3, 0});
   }
 
   void to_hub(uint8_t type, uint8_t frame_seq, const std::vector<uint8_t> &body) {
@@ -50,7 +49,8 @@ struct Rig {
   std::vector<SentFrame> take() {
     std::vector<SentFrame> out;
     for (auto &s : env.sent) {
-      if (s.surenet) out.push_back(s);
+      if (s.surenet)
+        out.push_back(s);
     }
     env.sent.clear();
     return out;
@@ -72,8 +72,8 @@ void test_mac_codec() {
   CHECK(build_data_frame(big, 0, kPan, eui(1), eui(9), big, 110) == 0);
 
   n = build_beacon(psdu, 0x41, kPan, kHub, true, 2);
-  const uint8_t beacon_on[] = {0x00, 0xc0, 0x41, 0x34, 0x12, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75,
-                               0x76, 0x77, 0xff, 0xcf, 0x00, 0x00, 0x7e, 0x02, 0x00};
+  const uint8_t beacon_on[] = {0x00, 0xc0, 0x41, 0x34, 0x12, 0x70, 0x71, 0x72, 0x73, 0x74,
+                               0x75, 0x76, 0x77, 0xff, 0xcf, 0x00, 0x00, 0x7e, 0x02, 0x00};
   CHECK(n == sizeof(beacon_on) && std::memcmp(psdu, beacon_on, n) == 0);
   n = build_beacon(psdu, 0x42, kPan, kHub, false, 1);
   CHECK(psdu[13] == 0xff && psdu[14] == 0x4f && psdu[18] == 1);
@@ -116,7 +116,8 @@ void test_crypto() {
   CHECK(msg[0] == 0x13 && msg[8] == 0xb4);
 
   uint8_t run[40];
-  for (int i = 0; i < 40; i++) run[i] = static_cast<uint8_t>(i);
+  for (int i = 0; i < 40; i++)
+    run[i] = static_cast<uint8_t>(i);
   legacy_stream(run, sizeof(run), key);
   const uint8_t expect40[] = {0x0b, 0x96, 0x62, 0xe7, 0x44, 0x94, 0xeb, 0x0d, 0x6d, 0x76, 0x44, 0x9f, 0xf2, 0x0e,
                               0x68, 0x9a, 0xe2, 0x9f, 0x55, 0x18, 0xa3, 0x6a, 0x9b, 0x80, 0x07, 0xb0, 0x0e, 0x66,
@@ -124,10 +125,9 @@ void test_crypto() {
   CHECK(std::memcmp(run, expect40, sizeof(run)) == 0);
 
   Key16 masked = mask_key(key, made_up_mask());
-  for (uint8_t b : masked) CHECK(b == 0xb0);
+  for (uint8_t b : masked)
+    CHECK(b == 0xb0);
 }
-
-
 
 std::vector<uint8_t> decrypt_body(const Flap &flap, const SentFrame &f) {
   std::vector<uint8_t> plain = f.body;
@@ -232,7 +232,8 @@ void test_resend_gives_up() {
   int data_frames = 0;
   for (int i = 0; i < 10; i++) {
     for (auto &f : r.take()) {
-      if (f.type == 0x01) data_frames++;
+      if (f.type == 0x01)
+        data_frames++;
       if (f.type == 0x0a) {
         CHECK(f.body.empty());
         CHECK(data_frames == 4);
@@ -309,7 +310,8 @@ void test_key_after_many_frames() {
     CHECK(!renewal);
     r.awake(1, static_cast<uint8_t>(0x10 + 3 * i));
     CHECK(r.take().size() == 1);
-    r.to_hub(0x01, static_cast<uint8_t>(0x11 + 3 * i), r.flap.encrypt(Flap::plain_message(0x14, {static_cast<uint8_t>(i)})));
+    r.to_hub(0x01, static_cast<uint8_t>(0x11 + 3 * i),
+             r.flap.encrypt(Flap::plain_message(0x14, {static_cast<uint8_t>(i)})));
     r.to_hub(0x0a, static_cast<uint8_t>(0x12 + 3 * i), {0, 1});
     r.take();
     r.now += 5000000;
@@ -381,8 +383,8 @@ void test_association_of_known_device_without_pairing() {
   const auto &resp = r.env.sent[0];
   CHECK(resp.mac.frame_type == kMacCommand && resp.mac.fcf == 0xcc63);
   CHECK(resp.mac.dst_ext == r.flap.mac && resp.mac.src_ext == kHub);
-  CHECK(resp.mac.payload_len == 4 && resp.mac.payload[0] == 2 && resp.mac.payload[1] == 1 &&
-        resp.mac.payload[2] == 0 && resp.mac.payload[3] == 0);
+  CHECK(resp.mac.payload_len == 4 && resp.mac.payload[0] == 2 && resp.mac.payload[1] == 1 && resp.mac.payload[2] == 0 &&
+        resp.mac.payload[3] == 0);
   CHECK(r.env.associated.size() == 1 && r.env.associated[0] == r.flap.mac);
   CHECK(r.env.pairing_events.empty());
   CHECK(r.hub.device_count() == 1);
@@ -487,7 +489,8 @@ void test_unpair_with_detach() {
 void test_unpair_gives_up() {
   Rig r;
   r.hub.unpair_device(r.flap.mac, r.now);
-  for (int i = 0; i < 20 && r.hub.is_known(r.flap.mac); i++) r.advance_to_deadline();
+  for (int i = 0; i < 20 && r.hub.is_known(r.flap.mac); i++)
+    r.advance_to_deadline();
   CHECK(!r.hub.is_known(r.flap.mac));
 }
 
@@ -537,7 +540,8 @@ void test_message_limits() {
 
 void test_pending_order_and_limit() {
   Rig r;
-  for (uint8_t i = 0; i < 10; i++) r.hub.queue_app_message(r.flap.mac, 0x13, {i});
+  for (uint8_t i = 0; i < 10; i++)
+    r.hub.queue_app_message(r.flap.mac, 0x13, {i});
   r.awake(0, 0x31);
   auto out = r.take();
   CHECK(out.size() == 1);

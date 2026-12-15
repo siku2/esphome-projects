@@ -8,12 +8,12 @@
 #include "../surenet_crypto.h"
 #include "../surenet_link.h"
 
-#define CHECK(cond)                                                          \
-  do {                                                                       \
-    if (!(cond)) {                                                           \
-      std::printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);   \
-      std::exit(1);                                                          \
-    }                                                                        \
+#define CHECK(cond) \
+  do { \
+    if (!(cond)) { \
+      std::printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
+      std::exit(1); \
+    } \
   } while (0)
 
 namespace surenet {
@@ -21,19 +21,22 @@ namespace test {
 
 inline Key16 made_up_mask() {
   Key16 k{};
-  for (size_t i = 0; i < k.size(); i++) k[i] = static_cast<uint8_t>(0xa0 + i);
+  for (size_t i = 0; i < k.size(); i++)
+    k[i] = static_cast<uint8_t>(0xa0 + i);
   return k;
 }
 
 inline Key16 key_from(uint8_t first) {
   Key16 k{};
-  for (size_t i = 0; i < k.size(); i++) k[i] = static_cast<uint8_t>(first + i);
+  for (size_t i = 0; i < k.size(); i++)
+    k[i] = static_cast<uint8_t>(first + i);
   return k;
 }
 
 inline Eui64 eui(uint8_t first) {
   Eui64 e{};
-  for (size_t i = 0; i < e.size(); i++) e[i] = static_cast<uint8_t>(first + i);
+  for (size_t i = 0; i < e.size(); i++)
+    e[i] = static_cast<uint8_t>(first + i);
   return e;
 }
 

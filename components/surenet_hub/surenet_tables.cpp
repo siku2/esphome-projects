@@ -34,7 +34,8 @@ void DedupeTable::set_result(uint64_t now, const Eui64 &src, uint8_t seq, uint8_
 
 void DedupeTable::erase(const Eui64 &src, uint8_t seq) {
   for (auto &e : entries_) {
-    if (e.used && e.seq == seq && e.mac == src) e.used = false;
+    if (e.used && e.seq == seq && e.mac == src)
+      e.used = false;
   }
 }
 
@@ -58,12 +59,15 @@ AckTable::Result AckTable::take(uint64_t now, uint8_t seq) {
 }
 
 bool PendingTable::store(const Eui64 &mac, const uint8_t *data, size_t len) {
-  if (len == 0 || len > kPendingMessageMax) return false;
+  if (len == 0 || len > kPendingMessageMax)
+    return false;
   size_t count = 0;
   for (const auto &e : entries_) {
-    if (!e.used || e.mac != mac) continue;
+    if (!e.used || e.mac != mac)
+      continue;
     count++;
-    if (e.msg.len == len && std::memcmp(e.msg.data, data, len) == 0) return false;
+    if (e.msg.len == len && std::memcmp(e.msg.data, data, len) == 0)
+      return false;
   }
   Entry *target = nullptr;
   if (count < kPendingPerDevice) {
@@ -76,12 +80,14 @@ bool PendingTable::store(const Eui64 &mac, const uint8_t *data, size_t len) {
   }
   if (!target) {
     for (auto &e : entries_) {
-      if (e.used && e.mac == mac && (!target || e.order < target->order)) target = &e;
+      if (e.used && e.mac == mac && (!target || e.order < target->order))
+        target = &e;
     }
   }
   if (!target) {
     for (auto &e : entries_) {
-      if (!target || e.order < target->order) target = &e;
+      if (!target || e.order < target->order)
+        target = &e;
     }
   }
   target->used = true;
@@ -95,7 +101,8 @@ bool PendingTable::store(const Eui64 &mac, const uint8_t *data, size_t len) {
 const PendingTable::Message *PendingTable::oldest(const Eui64 &mac) const {
   const Entry *best = nullptr;
   for (const auto &e : entries_) {
-    if (e.used && e.mac == mac && (!best || e.order < best->order)) best = &e;
+    if (e.used && e.mac == mac && (!best || e.order < best->order))
+      best = &e;
   }
   return best ? &best->msg : nullptr;
 }
@@ -112,7 +119,8 @@ bool PendingTable::release(const Eui64 &mac, const uint8_t *data, size_t len) {
 
 void PendingTable::clear_device(const Eui64 &mac) {
   for (auto &e : entries_) {
-    if (e.used && e.mac == mac) e.used = false;
+    if (e.used && e.mac == mac)
+      e.used = false;
   }
 }
 
