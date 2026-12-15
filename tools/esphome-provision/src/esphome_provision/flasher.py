@@ -115,8 +115,9 @@ def parse_flash_id(output: str) -> ChipInfo:
     chip = chip_by_label(name.group(0)) if name else None
     if chip is None:
         raise ProvisionError(f"The chip {line.group(1)!r} is not supported")
+    # Chips with an 802.15.4 radio print the EUI-64 as MAC and the Wi-Fi MAC as BASE MAC.
     mac = re.search(
-        r"^MAC:\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", output, re.MULTILINE
+        r"^(?:BASE )?MAC:\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", output, re.MULTILINE
     )
     if mac is None:
         raise ProvisionError("Could not read the MAC address from esptool")
