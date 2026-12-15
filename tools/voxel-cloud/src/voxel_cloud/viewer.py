@@ -55,6 +55,11 @@ def create_app(positions_path: Path, frames: Frames) -> web.Application:
         filled = positions.fill_gaps(known, max(known, default=-1) + 1)
         return web.json_response(positions.to_json(filled))
 
+    async def handle_filled(request: web.Request) -> web.Response:
+        known = positions.load(positions_path)
+        filled = positions.fill_gaps(known, max(known, default=-1) + 1)
+        return web.json_response(sorted(filled.keys() - known.keys()))
+
     async def handle_frames(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
@@ -89,6 +94,7 @@ def create_app(positions_path: Path, frames: Frames) -> web.Application:
     app = web.Application()
     app.router.add_get("/", handle_index)
     app.router.add_get("/positions", handle_positions)
+    app.router.add_get("/filled", handle_filled)
     app.router.add_get("/frames", handle_frames)
     return app
 

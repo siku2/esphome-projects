@@ -22,6 +22,7 @@
 <div id="controls">
   <label><input type="checkbox" id="strip" checked> strip</label>
   <label><input type="checkbox" id="unlit" checked> unlit LEDs</label>
+  <label><input type="checkbox" id="filled" checked> filled in</label>
   <label>glow <input type="range" id="glow" min="1" max="12" value="5"></label>
 </div>
 <script type="module">
@@ -31,6 +32,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const status = document.getElementById("status");
 const raw = await (await fetch("positions")).json();
 const ids = Object.keys(raw).map(Number).sort((a, b) => a - b);
+const filledIds = new Set(await (await fetch("filled")).json());
 const count = ids.length;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -63,22 +65,27 @@ const stripLines = new THREE.LineSegments(stripGeo, new THREE.LineBasicMaterial(
 scene.add(stripLines);
 
 const colors = new Float32Array(count * 3);
+const filled = new Float32Array(ids.map((id) => (filledIds.has(id) ? 1 : 0)));
 const geo = new THREE.BufferGeometry();
 geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+geo.setAttribute("filled", new THREE.BufferAttribute(filled, 1));
 const material = new THREE.ShaderMaterial({
-  uniforms: { size: { value: 5.0 }, unlit: { value: 1.0 }, scale: { value: 1.0 } },
+  uniforms: { size: { value: 5.0 }, unlit: { value: 1.0 }, scale: { value: 1.0 }, markFilled: { value: 1.0 } },
   vertexShader: `
     uniform float size; uniform float scale;
-    attribute vec3 color; varying vec3 vColor;
+    attribute vec3 color; attribute float filled;
+    varying vec3 vColor; varying float vFilled;
     void main() {
       vColor = color;
+      vFilled = filled;
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_PointSize = size * scale / -mv.z;
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    uniform float unlit; varying vec3 vColor;
+    uniform float unlit; uniform float markFilled;
+    varying vec3 vColor; varying float vFilled;
     void main() {
       float d = length(gl_PointCoord - 0.5) * 2.0;
       if (d > 1.0) discard;
@@ -88,7 +95,8 @@ const material = new THREE.ShaderMaterial({
       vec3 c = pow(vColor, vec3(1.0 / 2.2));
       vec3 lit = c * (core + halo);
       vec3 off = vec3(0.12) * smoothstep(0.3, 0.1, d) * unlit;
-      gl_FragColor = vec4(max(lit, off), 1.0);
+      vec3 ring = vec3(1.0, 0.45, 0.0) * smoothstep(0.12, 0.0, abs(d - 0.45)) * vFilled * markFilled;
+      gl_FragColor = vec4(max(max(lit, off), ring), 1.0);
     }`,
   blending: THREE.AdditiveBlending,
   depthWrite: false,
@@ -106,6 +114,7 @@ window.addEventListener("resize", resize);
 resize();
 
 document.getElementById("strip").onchange = (e) => (stripLines.visible = e.target.checked);
+document.getElementById("filled").onchange = (e) => (material.uniforms.markFilled.value = e.target.checked ? 1 : 0);
 document.getElementById("unlit").onchange = (e) => (material.uniforms.unlit.value = e.target.checked ? 1 : 0);
 const glow = document.getElementById("glow");
 glow.oninput = () => (material.uniforms.size.value = Number(glow.value));
@@ -131,7 +140,7 @@ function connect() {
 }
 connect();
 setInterval(() => {
-  status.textContent = `${count} LEDs with positions, ${pixels} pixels per frame, ${frames} fps`;
+  status.textContent = `${count} LEDs with positions (${filledIds.size} filled in), ${pixels} pixels per frame, ${frames} fps`;
   frames = 0;
 }, 1000);
 
