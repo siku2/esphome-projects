@@ -179,7 +179,16 @@ async def to_code(config: ConfigType) -> None:
 
 
 # Option names that other components set for older Zephyr releases
-RENAMED_OPTIONS = {"CONFIG_NET_SOCKETS_POLL_MAX": "CONFIG_ZVFS_POLL_MAX"}
+RENAMED_OPTIONS = {
+    "CONFIG_NET_SOCKETS_POLL_MAX": "CONFIG_ZVFS_POLL_MAX",
+    "CONFIG_POSIX_CLOCK": "CONFIG_POSIX_TIMERS",
+}
+# The hub has no debug probe, so the RTT console that debug enables cannot work
+DROPPED_OPTIONS = (
+    "CONFIG_USE_SEGGER_RTT",
+    "CONFIG_RTT_CONSOLE",
+    "CONFIG_SEGGER_RTT_MODE_BLOCK_IF_FIFO_FULL",
+)
 
 
 def _txt_entry(key: str, value: str) -> str:
@@ -225,6 +234,8 @@ def copy_files() -> None:
     for old, new in RENAMED_OPTIONS.items():
         if old in prj_conf:
             prj_conf[new] = prj_conf.pop(old)
+    for option in DROPPED_OPTIONS:
+        prj_conf.pop(option, None)
     zephyr_copy_files()
 
 
