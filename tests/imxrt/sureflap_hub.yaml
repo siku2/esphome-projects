@@ -1,0 +1,33 @@
+esphome:
+  name: test-imxrt-hub
+  friendly_name: Test i.MX RT Hub
+
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [imxrt, ethernet, logger]
+
+imxrt:
+  board: sureflap_hub
+  variant: mimxrt1021
+
+logger:
+
+ethernet:
+
+api:
+  encryption: {}
+  listen_backlog: 4
+  max_connections: 4
+  max_send_queue: 8
+
+socket:
+  implementation: bsd_sockets
+
+ota:
+  - platform: imxrt
+
+sensor:
+  - platform: uptime
+    name: Uptime
