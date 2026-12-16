@@ -281,8 +281,8 @@ void SurenetHub::unpair() {
 }
 
 int32_t SurenetHub::utc_offset_() const {
-  const time_t now = ::time(nullptr);
-  ESPTime local = ESPTime::from_epoch_local(now);
+  ESPTime local = this->time_->now();
+  const time_t now = local.timestamp;
   local.recalc_timestamp_utc();
   return static_cast<int32_t>(local.timestamp - now);
 }
