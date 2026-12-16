@@ -58,6 +58,7 @@ ImxrtComponent = imxrt_ns.class_("ImxrtComponent", cg.Component)
 
 DEFAULT_BOARD = "sureflap_hub"
 DEFAULT_VARIANT = "mimxrt1021"
+CONF_ZEPHYR_OPTIONS = "zephyr_options"
 DEFAULT_ZEPHYR_VERSION = cv.Version(4, 5, 0)
 
 
@@ -95,6 +96,9 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_REVERT_AFTER, default="5min"): cv.All(
                 cv.positive_time_period_seconds
+            ),
+            cv.Optional(CONF_ZEPHYR_OPTIONS, default={}): cv.Schema(
+                {cv.string_strict: cv.Any(cv.boolean, cv.int_, cv.string_strict)}
             ),
             cv.Optional(CONF_WATCHDOG_TIMEOUT, default="30s"): cv.All(
                 cv.positive_time_period_seconds
@@ -170,7 +174,12 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("BOOT_BANNER", False, False)
 
     _mdns_to_code()
+    CORE.add_job(_component_to_code, config)
 
+
+# The platform runs before the core creates App, so the component waits until after that
+@coroutine_with_priority(CoroPriority.DIAGNOSTICS)
+async def _component_to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_confirm_after_s(config[CONF_CONFIRM_AFTER].total_seconds))
     cg.add(var.set_revert_after_s(config[CONF_REVERT_AFTER].total_seconds))
@@ -236,6 +245,8 @@ def copy_files() -> None:
             prj_conf[new] = prj_conf.pop(old)
     for option in DROPPED_OPTIONS:
         prj_conf.pop(option, None)
+    for name, value in CORE.config[DOMAIN][CONF_ZEPHYR_OPTIONS].items():
+        prj_conf[f"CONFIG_{name.removeprefix('CONFIG_')}"] = (value, True)
     zephyr_copy_files()
 
 
