@@ -47,18 +47,11 @@ class ParticleEffect : public light::AddressableLightEffect {
   void light_nearest(light::AddressableLight &it, const Vec3 &p, float reach, Color color);
   /// A random LED with a position above `min_z`, or -1.
   int32_t random_led(float min_z) const;
+  /// Replaces the fireflies with `count` new ones.
+  void spawn_fireflies(uint32_t count);
+  /// Moves the fireflies and draws their flashes.
+  void step_fireflies(light::AddressableLight &it, float dt);
 
-  VoxelCloud *parent_{nullptr};
-  LedGrid grid_;
-  uint32_t last_frame_ms_{0};
-};
-
-/// Fireflies wander through the volume and flash on an LED they pass, then rest for a while.
-class FirefliesEffect : public ParticleEffect {
- public:
-  explicit FirefliesEffect(const char *name) : ParticleEffect(name) {}
-
- protected:
   struct Firefly {
     Vec3 p;
     Vec3 v;
@@ -67,10 +60,20 @@ class FirefliesEffect : public ParticleEffect {
     int32_t led;
   };
 
+  VoxelCloud *parent_{nullptr};
+  LedGrid grid_;
+  uint32_t last_frame_ms_{0};
+  std::vector<Firefly> flies_;
+};
+
+/// Fireflies wander through the volume and flash on an LED they pass, then rest for a while.
+class FirefliesEffect : public ParticleEffect {
+ public:
+  explicit FirefliesEffect(const char *name) : ParticleEffect(name) {}
+
+ protected:
   void reset() override;
   void step(light::AddressableLight &it, float dt) override;
-
-  std::vector<Firefly> flies_;
 };
 
 /// Rockets rise to a random height and burst into sparks that spread, fall and fade.

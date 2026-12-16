@@ -150,16 +150,20 @@ static constexpr float FIREFLY_FLASH = 0.8f;
 static constexpr float FIREFLY_REACH = 0.2f;
 static const Color FIREFLY_COLOR(170, 255, 30);
 
-void FirefliesEffect::reset() {
+void FirefliesEffect::reset() { this->spawn_fireflies(FIREFLIES); }
+
+void FirefliesEffect::step(light::AddressableLight &it, float dt) { this->step_fireflies(it, dt); }
+
+void ParticleEffect::spawn_fireflies(uint32_t count) {
   this->flies_.clear();
-  for (uint32_t n = 0; n < FIREFLIES; n++) {
+  for (uint32_t n = 0; n < count; n++) {
     const int32_t led = this->random_led(-INFINITY);
     const Vec3 p = led >= 0 ? this->parent_->position(led) : this->parent_->center();
     this->flies_.push_back({p, gauss3(FIREFLY_SPEED), uniform(0, 3), FIREFLY_FLASH, -1});
   }
 }
 
-void FirefliesEffect::step(light::AddressableLight &it, float dt) {
+void ParticleEffect::step_fireflies(light::AddressableLight &it, float dt) {
   const Vec3 lo = this->parent_->min(), hi = this->parent_->max();
   for (auto &f : this->flies_) {
     f.v = f.v + gauss3(0.6f) * dt + f.v * (-0.3f * dt);

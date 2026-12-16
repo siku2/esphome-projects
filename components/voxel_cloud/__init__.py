@@ -7,6 +7,9 @@ from esphome.const import CONF_ID, CONF_NAME, CONF_NUM_LEDS
 CODEOWNERS = ["@siku2"]
 
 CONF_BANDS = "bands"
+CONF_COUNT = "count"
+CONF_FIREFLIES = "fireflies"
+CONF_SPACING = "spacing"
 CONF_DIM_LEVEL = "dim_level"
 CONF_PERIOD = "period"
 CONF_SLOT_DURATION = "slot_duration"
@@ -24,6 +27,7 @@ ParticleEffect = voxel_cloud_ns.class_("ParticleEffect", AddressableLightEffect)
 FirefliesEffect = voxel_cloud_ns.class_("FirefliesEffect", ParticleEffect)
 FireworksEffect = voxel_cloud_ns.class_("FireworksEffect", ParticleEffect)
 LightningEffect = voxel_cloud_ns.class_("LightningEffect", ParticleEffect)
+CandleEffect = voxel_cloud_ns.class_("CandleEffect", ParticleEffect)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -119,3 +123,22 @@ register_addressable_effect(
 register_addressable_effect(
     "voxel_cloud_lightning", LightningEffect, "Lightning", PARTICLE_SCHEMA
 )(particle_effect_to_code)
+
+
+@register_addressable_effect(
+    "voxel_cloud_candles",
+    CandleEffect,
+    "Candles",
+    {
+        **PARTICLE_SCHEMA,
+        cv.Optional(CONF_COUNT, default=24): cv.int_range(min=1, max=500),
+        cv.Optional(CONF_SPACING, default="35cm"): cv.distance,
+        cv.Optional(CONF_FIREFLIES, default=0): cv.int_range(min=0, max=200),
+    },
+)
+async def candle_effect_to_code(config, effect_id):
+    var = await particle_effect_to_code(config, effect_id)
+    cg.add(var.set_count(config[CONF_COUNT]))
+    cg.add(var.set_spacing(config[CONF_SPACING]))
+    cg.add(var.set_fireflies(config[CONF_FIREFLIES]))
+    return var
