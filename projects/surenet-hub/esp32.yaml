@@ -3,6 +3,7 @@ substitutions:
   friendly_name: "SureNet Hub"
   flap_name: "Cat Flap"
   language: "en"
+  board: "esp32_c6_devkitc_1"
   pets: []
   i18n:
     surenethub:
@@ -11,7 +12,7 @@ substitutions:
 
 packages:
   base: !include ../../base/device.yaml
-  board: !include ../../boards/espressif/esp32_c6_devkitc_1.yaml
+  board: !include ../../boards/espressif/${board}.yaml
 
 esphome:
   name: "${name}"

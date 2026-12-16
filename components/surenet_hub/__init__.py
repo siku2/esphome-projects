@@ -14,6 +14,7 @@ from esphome.components import (
 )
 from esphome.components import time as time_
 from esphome.components.esp32 import (
+    VARIANT_ESP32C5,
     VARIANT_ESP32C6,
     add_idf_sdkconfig_option,
     include_builtin_idf_component,
@@ -212,7 +213,7 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _curfew_times,
-    only_on_variant(supported=[VARIANT_ESP32C6]),
+    only_on_variant(supported=[VARIANT_ESP32C5, VARIANT_ESP32C6]),
 )
 
 
