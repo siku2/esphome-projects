@@ -206,12 +206,7 @@ def load_backup(directory: Path) -> Backup:
     if not isinstance(mac, str):
         raise ProvisionError("The backup manifest has no MAC address")
     efuses = manifest.get("efuses")
-    board_id = manifest.get("board_id")
-    if isinstance(efuses, dict):
-        extra = {str(k): str(v) for k, v in efuses.items()}
-    elif isinstance(board_id, int):
-        # Manifests of the first tool version only kept the first byte of the user data block.
-        extra = {"BLOCK_USR_DATA": f"{board_id:02x}"}
-    else:
+    if not isinstance(efuses, dict):
         raise ProvisionError("The backup manifest has no eFuse record")
+    extra = {str(k): str(v) for k, v in efuses.items()}
     return Backup(image, mac, chip, size, extra)

@@ -29,8 +29,18 @@ class ZeroMouseProfile:
     name: str = "zeromouse"
     project_name: bytes = steps.PROJECT_NAME.encode()
     efuse_names: tuple[str, ...] = (USER_DATA,)
+    install_options: tuple[str, ...] = (
+        "board",
+        "device",
+        "observe_only",
+        "s3_endpoint",
+        "s3_bucket",
+    )
     provision = staticmethod(steps.provision)
     add_subcommands = staticmethod(commands.add_subcommands)
+
+    def backup_name(self, args: argparse.Namespace) -> str | None:
+        return args.device
 
     def add_install_arguments(self, parser: argparse._ArgumentGroup) -> None:
         _ = parser.add_argument(

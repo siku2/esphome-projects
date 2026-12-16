@@ -12,8 +12,11 @@ class Profile(Protocol):
     name: str
     project_name: bytes
     efuse_names: tuple[str, ...]
+    install_options: tuple[str, ...]
 
     def add_install_arguments(self, parser: argparse._ArgumentGroup) -> None: ...
+
+    def backup_name(self, args: argparse.Namespace) -> str | None: ...
 
     def resume_arguments(self, args: argparse.Namespace) -> list[str]: ...
 

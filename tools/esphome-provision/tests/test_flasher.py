@@ -121,16 +121,6 @@ def test_manifest_errors(tmp_path: Path) -> None:
         _ = load_backup(tmp_path / "backup")
 
 
-def test_legacy_manifest_is_accepted(tmp_path: Path) -> None:
-    _ = make_backup_dir(tmp_path / "backup")
-    manifest = tmp_path / "backup/manifest.json"
-    data = json.loads(manifest.read_text())
-    del data["efuses"]
-    data["board_id"] = 1
-    _ = manifest.write_text(json.dumps(data))
-    assert load_backup(tmp_path / "backup").efuses == {"BLOCK_USR_DATA": "01"}
-
-
 def test_backup_dir_must_be_empty(tmp_path: Path) -> None:
     assert check_backup_dir(tmp_path / "new") == tmp_path / "new"
     (tmp_path / "full").mkdir()
