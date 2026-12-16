@@ -20,6 +20,10 @@ SpatialEffect = voxel_cloud_ns.class_("SpatialEffect", AddressableLightEffect)
 GradientEffect = voxel_cloud_ns.class_("GradientEffect", SpatialEffect)
 PlaneEffect = voxel_cloud_ns.class_("PlaneEffect", SpatialEffect)
 RippleEffect = voxel_cloud_ns.class_("RippleEffect", SpatialEffect)
+ParticleEffect = voxel_cloud_ns.class_("ParticleEffect", AddressableLightEffect)
+FirefliesEffect = voxel_cloud_ns.class_("FirefliesEffect", ParticleEffect)
+FireworksEffect = voxel_cloud_ns.class_("FireworksEffect", ParticleEffect)
+LightningEffect = voxel_cloud_ns.class_("LightningEffect", ParticleEffect)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -95,3 +99,23 @@ async def ripple_effect_to_code(config, effect_id):
     var = await spatial_effect_to_code(config, effect_id)
     cg.add(var.set_thickness(config[CONF_THICKNESS]))
     return var
+
+
+PARTICLE_SCHEMA = {cv.GenerateID(CONF_VOXEL_CLOUD_ID): cv.use_id(VoxelCloud)}
+
+
+async def particle_effect_to_code(config, effect_id):
+    var = cg.new_Pvariable(effect_id, config[CONF_NAME])
+    cg.add(var.set_parent(await cg.get_variable(config[CONF_VOXEL_CLOUD_ID])))
+    return var
+
+
+register_addressable_effect(
+    "voxel_cloud_fireflies", FirefliesEffect, "Fireflies", PARTICLE_SCHEMA
+)(particle_effect_to_code)
+register_addressable_effect(
+    "voxel_cloud_fireworks", FireworksEffect, "Fireworks", PARTICLE_SCHEMA
+)(particle_effect_to_code)
+register_addressable_effect(
+    "voxel_cloud_lightning", LightningEffect, "Lightning", PARTICLE_SCHEMA
+)(particle_effect_to_code)

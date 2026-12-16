@@ -66,6 +66,12 @@ light:
       name: "${i18n.voxelcloud[language].plane}"
   - voxel_cloud_ripple:
       name: "${i18n.voxelcloud[language].ripple}"
+  - voxel_cloud_fireflies:
+      name: "${i18n.voxelcloud[language].fireflies}"
+  - voxel_cloud_fireworks:
+      name: "${i18n.voxelcloud[language].fireworks}"
+  - voxel_cloud_lightning:
+      name: "${i18n.voxelcloud[language].lightning}"
 
 button:
 - id: "calibration_start"
