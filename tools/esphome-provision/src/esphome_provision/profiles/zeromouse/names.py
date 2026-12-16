@@ -2,8 +2,8 @@
 
 import yaml
 
+from esphome_provision.backup import repo_root
 from esphome_provision.common import ProvisionError
-from esphome_provision.secrets import repo_root
 
 
 def entity_names(key: str) -> set[str]:

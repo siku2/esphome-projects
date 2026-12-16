@@ -59,14 +59,6 @@ async def connect(
     return socket
 
 
-async def esphome_entries(connection: Connection) -> list[dict[str, Any]]:
-    return await connection.call("config_entries/get", domain="esphome")
-
-
-async def devices(connection: Connection) -> list[dict[str, Any]]:
-    return await connection.call("config/device_registry/list")
-
-
 async def encryption_key(connection: Connection, entry_id: str) -> str | None:
     result = await connection.call("esphome/get_encryption_key", entry_id=entry_id)
     return (result or {}).get("encryption_key")

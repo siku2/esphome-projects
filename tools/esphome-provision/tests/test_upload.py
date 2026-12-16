@@ -23,12 +23,6 @@ def test_default_firmware_path() -> None:
     )
 
 
-def test_unchanged_compilation_time_means_the_image_did_not_boot() -> None:
-    with pytest.raises(ProvisionError, match="did not boot"):
-        upload.check_booted("Oct 1 2026, 10:00:00", "Oct 1 2026, 10:00:00")
-    upload.check_booted("Oct 1 2026, 10:00:00", "Oct 2 2026, 11:00:00")
-
-
 def test_upload_options() -> None:
     args = cli.build_parser().parse_args(
         ["upload", "bean-kopi", "--firmware", "f.bin", "--host", "h", "--api-key", "k"]

@@ -7,19 +7,21 @@ from pathlib import Path
 
 import pytest
 
+from esphome_provision.backup import (
+    check_backup_dir,
+    default_backup_dir,
+    load_backup,
+    make_manifest,
+    sha256_file,
+    write_manifest,
+)
 from esphome_provision.common import ProvisionError
 from esphome_provision.firmware import CHIPS
 from esphome_provision.flasher import (
     ChipInfo,
     Preflight,
-    check_backup_dir,
-    default_backup_dir,
-    load_backup,
-    make_manifest,
     parse_flash_id,
     parse_flash_size,
-    sha256_file,
-    write_manifest,
 )
 
 MIB = 1024 * 1024

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from esphome_provision.common import ProvisionError
 
 ENTRY_SIZE = 32
-NVS_PAGE_SIZE = 4096
 
 
 @dataclass(frozen=True)
@@ -43,28 +42,3 @@ def parse_partition_table(image: bytes, offset: int) -> list[Partition]:
         name = raw_name.split(b"\x00", 1)[0].decode("ascii", errors="replace")
         partitions.append(Partition(name, ptype, subtype, start, size))
     raise ProvisionError(f"The partition table at {offset:#x} has no checksum entry")
-
-
-def find_nvs_partition(image: bytes) -> tuple[int, Partition, list[str]]:
-    """Return (table offset, nvs partition) using the partition table in the image."""
-    problems: list[str] = []
-    for offset in (0xC000, 0x8000):
-        try:
-            table = parse_partition_table(image, offset)
-        except ProvisionError as error:
-            problems.append(str(error))
-            continue
-        nvs = [p for p in table if p.type == 1 and p.subtype == 2 and p.name == "nvs"]
-        if len(nvs) != 1:
-            problems.append(
-                f"The partition table at {offset:#x} has {len(nvs)} nvs partitions"
-            )
-            continue
-        part = nvs[0]
-        if part.size % NVS_PAGE_SIZE or part.offset + part.size > len(image):
-            problems.append(f"The nvs partition at {offset:#x} does not fit the image")
-            continue
-        return offset, part, problems
-    raise ProvisionError(
-        "No stock partition table with an nvs partition found. " + "; ".join(problems)
-    )
