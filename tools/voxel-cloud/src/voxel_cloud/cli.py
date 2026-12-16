@@ -1,13 +1,17 @@
 """Tools for voxel-cloud LED installations.
 
-  view    Show DDP frames on the LEDs at their 3D positions in a browser.
-  upload  Write the positions to a device. Gaps along the strip are filled in.
+  calibrate  Find the LED positions from calibration videos. With the
+             OpenCamera Sensors files next to the videos, z points up and y
+             points to magnetic north.
+  view       Show DDP frames on the LEDs at their 3D positions in a browser.
+  upload     Write the positions to a device. Gaps along the strip are filled in.
 
 The API key for upload comes from --api-key or VOXEL_CLOUD_API_KEY.
 """
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -24,6 +28,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    cal = sub.add_parser("calibrate", help="find the LED positions from videos")
+    cal.add_argument("videos", type=Path, nargs="+", help="calibration videos")
+    cal.add_argument(
+        "-o", "--output", type=Path, required=True, help="positions JSON file"
+    )
+    cal.add_argument(
+        "--num-leds", type=int, required=True, help="LEDs in the calibration pattern"
+    )
+    cal.add_argument(
+        "--spacing",
+        type=float,
+        default=0.03,
+        help="LED spacing in meters (default: %(default)s)",
+    )
+    cal.add_argument(
+        "--slot-ms",
+        type=float,
+        default=100,
+        help="pattern slot duration (default: %(default)s)",
+    )
     view = sub.add_parser(
         "view", help="show DDP frames on the 3D positions in a browser"
     )
@@ -56,7 +80,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    if args.command == "view":
+    if args.command == "calibrate":
+        from voxel_cloud.calibrate import calibrate
+
+        try:
+            found = calibrate(
+                args.videos,
+                args.num_leds,
+                args.spacing,
+                args.slot_ms / 1000,
+                lambda msg: print(msg, flush=True),
+            )
+        except (OSError, ValueError) as err:
+            sys.exit(f"voxel-cloud: error: {err}")
+        args.output.write_text(
+            json.dumps(
+                {"max_spacing_m": args.spacing, "positions": positions.to_json(found)}
+            )
+        )
+        missing = sorted(set(range(args.num_leds)) - set(found))
+        print(f"Wrote {args.output}, {len(missing)} LEDs missing: {missing}")
+    elif args.command == "view":
         try:
             asyncio.run(
                 viewer.serve(args.positions, args.bind, args.http_port, args.ddp_port)

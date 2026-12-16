@@ -209,7 +209,12 @@
             dependencies = [
               python.pkgs.aioesphomeapi
               python.pkgs.aiohttp
+              python.pkgs.numpy
+              python.pkgs.opencv4
+              python.pkgs.scipy
             ];
+            # The nixpkgs OpenCV has no Python package metadata.
+            pythonRemoveDeps = [ "opencv-python" ];
             nativeCheckInputs = [ python.pkgs.pytestCheckHook ];
             pythonImportsCheck = [ "voxel_cloud" ];
             meta.mainProgram = "voxel-cloud";

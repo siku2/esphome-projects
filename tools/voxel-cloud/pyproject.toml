@@ -7,7 +7,7 @@ name = "voxel-cloud"
 version = "0.1.0"
 description = "Calibrate and preview volumetric LED strips"
 requires-python = ">=3.13"
-dependencies = ["aiohttp", "aioesphomeapi"]
+dependencies = ["aiohttp", "aioesphomeapi", "numpy", "opencv-python", "scipy"]
 
 [project.scripts]
 voxel-cloud = "voxel_cloud.cli:main"
