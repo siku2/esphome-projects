@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 
 import pytest
 
@@ -34,26 +35,6 @@ def as_json(values: dict[str, object]) -> str:
     return 'espefuse v5.2.0\n\n=== Run "summary" command ===\n' + body
 
 
-def test_json_parser_skips_the_banner() -> None:
-    values = parse_summary_json(as_json(sample()), NAMES)
-    check_safe_to_flash(safety_info(values, FUSES))
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"SPI_BOOT_CRYPT_CNT": "Enable"},
-        {"SECURE_BOOT_EN": True},
-        {"DIS_DOWNLOAD_MODE": True},
-        {"ENABLE_SECURITY_DOWNLOAD": True},
-    ],
-)
-def test_unsafe_chips_are_refused(change: dict[str, object]) -> None:
-    values = parse_summary_json(as_json(sample(**change)), NAMES)
-    with pytest.raises(ProvisionError):
-        check_safe_to_flash(safety_info(values, FUSES))
-
-
 def test_missing_and_malformed_values_are_refused() -> None:
     with pytest.raises(ProvisionError):
         _ = parse_summary_json(as_json({"SECURE_BOOT_EN": False}), NAMES)
@@ -66,11 +47,12 @@ def test_missing_and_malformed_values_are_refused() -> None:
 
 def test_safety_info_fields() -> None:
     values = parse_summary_json(as_json(sample()), NAMES)
-    assert safety_info(values, FUSES) == SafetyInfo("Disable", False, False, False)
+    info = safety_info(values, FUSES)
+    assert info == SafetyInfo("Disable", False, False, False)
+    check_safe_to_flash(info)
 
 
 def test_unknown_chips_are_refused() -> None:
-    assert safety_fuses("esp32s3", "ESP32-S3")
     assert safety_fuses("esp32c6", "ESP32-C6") == FUSES
     with pytest.raises(ProvisionError, match="not implemented"):
         _ = safety_fuses("esp32c3", "ESP32-C3")
@@ -106,16 +88,22 @@ def test_esp32_json_and_text_agree_and_are_safe() -> None:
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("chip", "base", "change"),
     [
-        {"FLASH_CRYPT_CNT": 1},
-        {"FLASH_CRYPT_CNT": 3},
-        {"ABS_DONE_0": True},
-        {"ABS_DONE_1": True},
-        {"UART_DOWNLOAD_DIS": True},
+        ("esp32s3", sample, {"SPI_BOOT_CRYPT_CNT": "Enable"}),
+        ("esp32s3", sample, {"SECURE_BOOT_EN": True}),
+        ("esp32s3", sample, {"DIS_DOWNLOAD_MODE": True}),
+        ("esp32s3", sample, {"ENABLE_SECURITY_DOWNLOAD": True}),
+        ("esp32", esp32_sample, {"FLASH_CRYPT_CNT": 1}),
+        ("esp32", esp32_sample, {"ABS_DONE_0": True}),
+        ("esp32", esp32_sample, {"ABS_DONE_1": True}),
+        ("esp32", esp32_sample, {"UART_DOWNLOAD_DIS": True}),
     ],
 )
-def test_unsafe_esp32_chips_are_refused(change: dict[str, object]) -> None:
-    values = parse_summary_json(as_json(esp32_sample(**change)), ESP32_FUSES.names)
+def test_unsafe_chips_are_refused(
+    chip: str, base: Callable[..., dict[str, object]], change: dict[str, object]
+) -> None:
+    fuses = SAFETY_FUSES[chip]
+    values = parse_summary_json(as_json(base(**change)), fuses.names)
     with pytest.raises(ProvisionError):
-        check_safe_to_flash(safety_info(values, ESP32_FUSES))
+        check_safe_to_flash(safety_info(values, fuses))

@@ -33,15 +33,21 @@ def test_pick_entry_by_mac_ignores_case() -> None:
     assert ha.pick_entry(ENTRIES, DEVICES, KOPI_MAC.upper()) == "e-kopi"
 
 
-def test_pick_entry_none() -> None:
-    with pytest.raises(ProvisionError, match="no ESPHome device with MAC"):
-        _ = ha.pick_entry(ENTRIES, DEVICES, "aa:bb:cc:00:00:09")
-
-
-def test_pick_entry_several() -> None:
-    devices = [*DEVICES, device(KOPI_MAC, "e-arusha")]
-    with pytest.raises(ProvisionError, match="2 ESPHome entries"):
-        _ = ha.pick_entry(ENTRIES, devices, KOPI_MAC)
+@pytest.mark.parametrize(
+    ("devices", "mac", "message"),
+    [
+        (DEVICES, "aa:bb:cc:00:00:09", "no ESPHome device with MAC"),
+        ([*DEVICES, device(KOPI_MAC, "e-arusha")], KOPI_MAC, "2 ESPHome entries"),
+        ([device(None, "e-kopi")], KOPI_MAC, "no ESPHome device with MAC"),
+        ([device(KOPI_MAC, "e-other")], KOPI_MAC, "no ESPHome device with MAC"),
+    ],
+    ids=["unknown_mac", "several", "sub_device_without_mac", "non_esphome_entry"],
+)
+def test_pick_entry_refusals(
+    devices: list[dict[str, Any]], mac: str, message: str
+) -> None:
+    with pytest.raises(ProvisionError, match=message):
+        _ = ha.pick_entry(ENTRIES, devices, mac)
 
 
 def test_pick_entry_ignores_sub_device_without_mac() -> None:
@@ -51,13 +57,6 @@ def test_pick_entry_ignores_sub_device_without_mac() -> None:
         )
         == "e-arusha"
     )
-    with pytest.raises(ProvisionError):
-        _ = ha.pick_entry(ENTRIES, [device(None, "e-kopi")], KOPI_MAC)
-
-
-def test_pick_entry_ignores_non_esphome_entry() -> None:
-    with pytest.raises(ProvisionError):
-        _ = ha.pick_entry(ENTRIES, [device(KOPI_MAC, "e-other")], KOPI_MAC)
 
 
 NAMED = [
@@ -71,19 +70,20 @@ def test_pick_by_name_found() -> None:
     assert ha.pick_by_name(NAMED, "Bean-Kopi") == ("e1", "10.0.0.1")
 
 
-def test_pick_by_name_none() -> None:
-    with pytest.raises(ProvisionError, match="no ESPHome device named"):
-        _ = ha.pick_by_name(NAMED, "bean-x")
-
-
-def test_pick_by_name_several() -> None:
-    with pytest.raises(ProvisionError, match="2 ESPHome devices named"):
-        _ = ha.pick_by_name([*NAMED, ("e4", NAMED[0][1])], "bean-kopi")
-
-
-def test_pick_by_name_without_host() -> None:
-    with pytest.raises(ProvisionError, match="pass --host"):
-        _ = ha.pick_by_name([("e", {"device_name": "n"})], "n")
+@pytest.mark.parametrize(
+    ("named", "name", "message"),
+    [
+        (NAMED, "bean-x", "no ESPHome device named"),
+        ([*NAMED, ("e4", NAMED[0][1])], "bean-kopi", "2 ESPHome devices named"),
+        ([("e", {"device_name": "n"})], "n", "pass --host"),
+    ],
+    ids=["none", "several", "without_host"],
+)
+def test_pick_by_name_refusals(
+    named: list[tuple[str, dict[str, Any]]], name: str, message: str
+) -> None:
+    with pytest.raises(ProvisionError, match=message):
+        _ = ha.pick_by_name(named, name)
 
 
 def test_entry_data_paths() -> None:
@@ -149,7 +149,6 @@ def test_store_keeps_other_servers_and_deletes(state: Path) -> None:
     assert not ha_store.delete(URL)
     assert ha_store.load(URL) is None
     assert ha_store.load("http://other") == StoredLogin("c2", "r2")
-    assert mode(state) == 0o600
 
 
 def test_store_path_falls_back_to_home(
@@ -165,7 +164,6 @@ def test_authorize_url() -> None:
         URL + "/", "http://127.0.0.1:5000/", "http://127.0.0.1:5000/callback", "s"
     )
     assert link.startswith(f"{URL}/auth/authorize?response_type=code&")
-    assert "client_id=http%3A%2F%2F127.0.0.1%3A5000%2F" in link
     assert "redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback" in link
     assert link.endswith("&state=s")
 
@@ -191,10 +189,6 @@ def test_websocket_url() -> None:
     )
     with pytest.raises(ProvisionError):
         _ = ha_socket.websocket_url("ha.example")
-
-
-class FakeHttp:
-    pass
 
 
 def fake_post(

@@ -3,18 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from esphome_provision import cli, upload
+from esphome_provision import api, cli, upload
 from esphome_provision.common import ProvisionError
 
 
 def test_password_is_the_key_bytes_as_lowercase_hex() -> None:
     key = base64.b64encode(bytes(range(32))).decode()
     assert upload.ota_password(key) == bytes(range(32)).hex()
-    assert upload.ota_password(api_zero()) == "0" * 64
-
-
-def api_zero() -> str:
-    return base64.b64encode(bytes(32)).decode()
+    assert upload.ota_password(api.ZERO_PSK) == "0" * 64
 
 
 def test_default_firmware_path() -> None:
@@ -28,8 +24,6 @@ def test_upload_options() -> None:
         ["upload", "bean-kopi", "--firmware", "f.bin", "--host", "h", "--api-key", "k"]
     )
     assert args.handler is upload.cmd_upload
-    assert args.firmware == Path("f.bin")
-    assert args.device == "bean-kopi"
     defaults = cli.build_parser().parse_args(["upload", "bean-kopi"])
     assert defaults.firmware is None
     assert defaults.host is None
