@@ -43,6 +43,16 @@ def test_flash_id_for_each_chip() -> None:
         assert info.mac == "aa:bb:cc:dd:ee:ff"
 
 
+def test_flash_id_with_an_eui64() -> None:
+    output = flash_id("ESP32-C6", "8MB").replace(
+        "MAC:                aa:bb:cc:dd:ee:ff\n",
+        "MAC:                aa:bb:cc:ff:fe:dd:ee:ff\n"
+        + "BASE MAC:           aa:bb:cc:dd:ee:ff\n"
+        + "MAC_EXT:            ff:fe\n",
+    )
+    assert parse_flash_id(output).mac == "aa:bb:cc:dd:ee:ff"
+
+
 def test_flash_id_with_a_variant_name() -> None:
     info = parse_flash_id(flash_id("ESP32-D0WD-V3", "4MB"))
     assert info.chip.label == "ESP32"

@@ -19,8 +19,8 @@ from esphome_provision.efuse import (
     check_safe_to_flash,
     parse_summary_json,
     parse_summary_text,
+    safety_fuses,
     safety_info,
-    safety_names,
 )
 from esphome_provision.firmware import Chip, chip_by_esptool_id, chip_by_label
 
@@ -115,8 +115,9 @@ def parse_flash_id(output: str) -> ChipInfo:
     chip = chip_by_label(name.group(0)) if name else None
     if chip is None:
         raise ProvisionError(f"The chip {line.group(1)!r} is not supported")
+    # Chips with an 802.15.4 radio print the EUI-64 as MAC and the Wi-Fi MAC as BASE MAC.
     mac = re.search(
-        r"^MAC:\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", output, re.MULTILINE
+        r"^(?:BASE )?MAC:\s+((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\s*$", output, re.MULTILINE
     )
     if mac is None:
         raise ProvisionError("Could not read the MAC address from esptool")
@@ -142,8 +143,8 @@ class Preflight:
 def read_efuses(
     port: str, chip: ChipInfo, extra: Sequence[str]
 ) -> tuple[dict[str, EfuseValue], str]:
-    safety = safety_names(chip.chip.esptool_id, chip.chip.label)
-    names = [*safety, *extra]
+    safety = safety_fuses(chip.chip.esptool_id, chip.chip.label)
+    names = [*safety.names, *extra]
     base = ["espefuse", "--chip", chip.chip.esptool_id, "--port", port]
     as_json = run(
         [*base, "summary", "--format", "json", *names],

@@ -25,11 +25,20 @@ def write(tmp_path: Path, data: bytes) -> Path:
 
 @pytest.mark.parametrize("chip", CHIPS, ids=lambda chip: chip.label)
 def test_every_chip_id_matches_only_its_chip(tmp_path: Path, chip: Chip) -> None:
-    firmware = read_firmware(write(tmp_path, build_image(chip_id=chip.image_id)))
+    image = build_image(chip_id=chip.image_id, bootloader_offset=chip.bootloader_offset)
+    firmware = read_firmware(write(tmp_path, image))
     check_target(firmware, chip, 16 * MIB)
     other = next(c for c in CHIPS if c is not chip)
     with pytest.raises(ProvisionError, match="chip id"):
         check_target(firmware, other, 16 * MIB)
+
+
+def test_bootloader_must_be_at_the_offset_of_its_chip(tmp_path: Path) -> None:
+    esp32 = next(chip for chip in CHIPS if chip.label == "ESP32")
+    with pytest.raises(ProvisionError, match="chip id"):
+        _ = read_firmware(write(tmp_path, build_image(chip_id=esp32.image_id)))
+    with pytest.raises(ProvisionError, match="chip id"):
+        _ = read_firmware(write(tmp_path, build_image(bootloader_offset=0x1000)))
 
 
 def test_declared_flash_must_fit_the_device(tmp_path: Path) -> None:
