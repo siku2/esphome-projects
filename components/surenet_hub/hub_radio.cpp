@@ -66,7 +66,7 @@ static void IRAM_ATTR on_transmit_failed(const uint8_t *, esp_ieee802154_tx_erro
   portYIELD_FROM_ISR(woken);
 }
 
-bool Radio::start(QueueHandle_t queue, const surenet::Eui64 &eui, uint16_t pan_id, uint8_t channel) {
+bool Radio::start(RxQueue queue, const surenet::Eui64 &eui, uint16_t pan_id, uint8_t channel) {
   if (this->running_)
     return true;
   if (this->transmit_done_ == nullptr) {
