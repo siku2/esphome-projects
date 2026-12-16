@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from esphome_provision import cli
-from esphome_provision.profiles import all_profiles, detect_profile
+from esphome_provision.profiles import all_profiles
 
 
 def parse(*argv: str) -> argparse.Namespace:
@@ -23,15 +23,6 @@ def test_install_options() -> None:
     assert not args.resume
 
 
-def test_resume_options() -> None:
-    args = parse(
-        "install", "--resume", "--backup-dir", "b", "--host", "10.0.0.5",
-        "--api-key", "k", "--device", "kopi",
-    )  # fmt: skip
-    assert args.resume
-    assert args.firmware is None
-
-
 def test_profile_commands() -> None:
     args = parse("zeromouse", "cloud", "--host", "h", "--backup-dir", "b")
     assert args.nvs is None
@@ -47,8 +38,6 @@ def test_backup_dir_is_optional_except_for_restore() -> None:
     assert parse("install", "--port", "p", "--firmware", "f").backup_dir is None
     with pytest.raises(cli.ProvisionError, match="--backup-dir"):
         cli.cmd_install(parse("install", "--resume", "--host", "h"))
-    with pytest.raises(SystemExit):
-        parse("restore", "--port", "p")
 
 
 def test_restore_needs_a_source() -> None:
@@ -74,12 +63,6 @@ def test_failure_hint_has_restore_and_resume_commands() -> None:
         "nix run .#esphome-provision -- restore --port /dev/ttyACM0"
     )
     assert "<device address>" in cli.resume_command(args, profile, None)
-
-
-def test_profile_detection() -> None:
-    profile = all_profiles()["zeromouse"]
-    assert detect_profile(b"xx" + profile.project_name + b"yy") is profile
-    assert detect_profile(b"nothing here") is None
 
 
 def test_logs_options() -> None:

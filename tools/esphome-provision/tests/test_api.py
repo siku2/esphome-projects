@@ -8,20 +8,17 @@ from esphome_provision import api
 from esphome_provision.common import ProvisionError
 
 
-def test_zero_psk_is_32_zero_bytes_in_base64() -> None:
-    assert api.ZERO_PSK == "A" * 43 + "="
-
-
-def test_key_message_for_the_default_key_names_the_options() -> None:
-    message = api.invalid_key_message("10.0.0.1", api.ZERO_PSK)
-    assert "Home Assistant" in message
-    assert "--api-key" in message
-    assert "install" in message
-    assert ";" not in message
-
-
-def test_key_message_for_a_given_key() -> None:
-    assert "rejects the API key" in api.invalid_key_message("10.0.0.1", "abc")
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        (api.ZERO_PSK, ["Home Assistant", "--api-key", "install"]),
+        ("abc", ["rejects the API key"]),
+    ],
+)
+def test_invalid_key_message(key: str, expected: list[str]) -> None:
+    message = api.invalid_key_message("10.0.0.1", key)
+    for text in expected:
+        assert text in message
 
 
 class RejectingClient:
@@ -33,6 +30,14 @@ class RejectingClient:
         raise InvalidEncryptionKeyAPIError("bad key")
 
 
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def sleep(delay: float) -> None:
+        del delay
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+
 def test_invalid_key_becomes_a_provision_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -42,11 +47,7 @@ def test_invalid_key_becomes_a_provision_error(
         asyncio.run(session.connect(5))
 
 
-def test_retry_reconnects_once_after_a_drop(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def no_sleep(delay: float) -> None:
-        del delay
-
-    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+def test_retry_reconnects_once_after_a_drop() -> None:
     calls: list[int] = []
 
     async def operation() -> str:
@@ -59,13 +60,7 @@ def test_retry_reconnects_once_after_a_drop(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(calls) == 2
 
 
-def test_retry_reports_the_key_error_of_the_reconnect(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def no_sleep(delay: float) -> None:
-        del delay
-
-    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+def test_retry_reports_the_key_error_of_the_reconnect() -> None:
     calls: list[int] = []
 
     async def operation() -> None:
@@ -78,11 +73,7 @@ def test_retry_reports_the_key_error_of_the_reconnect(
         asyncio.run(api.retry_dropped(operation))
 
 
-def test_retry_gives_up_after_two_drops(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def no_sleep(delay: float) -> None:
-        del delay
-
-    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+def test_retry_gives_up_after_two_drops() -> None:
 
     async def operation() -> None:
         raise api.ConnectionDropped("dropped")

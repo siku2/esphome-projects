@@ -1,7 +1,16 @@
 import hashlib
 import struct
 
+from esphome_provision.firmware import Chip, chip_by_label
+
 APP_OFFSET = 0x10000
+MIB = 1024 * 1024
+
+
+def chip(label: str) -> Chip:
+    found = chip_by_label(label)
+    assert found is not None
+    return found
 
 
 def partition_table(entries: list[tuple[int, int, int, int, str]]) -> bytes:
