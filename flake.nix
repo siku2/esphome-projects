@@ -457,7 +457,7 @@
                 dir="$src/components/surenet_hub"
                 for test in "$dir"/tests/*_test.cpp; do
                   name="$(basename "$test" .cpp)"
-                  g++ -std=c++17 -Wall -Wextra -Werror -o "$name" "$dir"/surenet_*.cpp "$dir"/flap*.cpp "$test"
+                  g++ -std=c++17 -Wall -Wextra -Werror -o "$name" "$dir"/surenet_*.cpp "$dir"/flap*.cpp "$dir"/hub_rf233.cpp "$test"
                   ./"$name"
                 done
                 touch "$out"
