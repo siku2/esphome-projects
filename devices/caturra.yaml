@@ -6,6 +6,7 @@ packages:
       friendly_name: "Caturra"
       flap_name: "Katzenklappe"
       language: "de"
+      board: "esp32_c5_devkitc_1"
       pets:
       - name: "Lemmi"
         slot: 1
