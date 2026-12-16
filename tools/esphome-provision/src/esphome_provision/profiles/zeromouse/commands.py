@@ -8,7 +8,7 @@ from aioesphomeapi.client import ExecuteServiceDataType
 
 from esphome_provision import api, ha
 from esphome_provision.backup import load_backup
-from esphome_provision.common import KEY_ENV, ProvisionError
+from esphome_provision.common import ProvisionError
 from esphome_provision.profiles.zeromouse.nvs import (
     StockIdentity,
     identity_from_image,
@@ -59,10 +59,7 @@ async def run(
         args,
         "zeromouse",
         fallback=lambda: secrets_credentials(args, secrets),
-        missing=(
-            f"No API key, pass --api-key, set {KEY_ENV}, give --ha-url or give --device "
-            + "with <device>_api_encryption_key in the secrets"
-        ),
+        hint=" or give --device with <device>_api_encryption_key in the secrets",
     )
     factory = api.session_factory(
         host,
@@ -110,9 +107,7 @@ def add_subcommands(
 
     def add(name: str, help_text: str) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=help_text)
-        ha.add_connection_arguments(
-            sub, host_required=True, api_key_help=f"Defaults to {KEY_ENV}"
-        )
+        ha.add_connection_arguments(sub, host_required=True)
         _ = sub.add_argument("--device", help="Secret name prefix, for example kopi")
         _ = sub.add_argument(
             "--secrets", type=Path, help="Defaults to devices/secrets.yaml"

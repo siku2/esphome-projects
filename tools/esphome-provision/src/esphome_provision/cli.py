@@ -41,7 +41,6 @@ from esphome_provision.wifi import improv_host, wait_for_port
 APP = "nix run .#esphome-provision --"
 PORT_PLACEHOLDER = "<port>"
 HOST_PLACEHOLDER = "<device address>"
-PROFILE_OPTIONS = ("board", "device", "observe_only", "s3_endpoint", "s3_bucket")
 
 
 def select_profile(name: str | None, firmware: Firmware | None) -> Profile | None:
@@ -64,12 +63,23 @@ def require_profile_for_options(
 ) -> None:
     if profile is not None:
         return
-    given = [name for name in PROFILE_OPTIONS if getattr(args, name, None)]
+    names = [n for p in all_profiles().values() for n in p.install_options]
+    given = [name for name in names if getattr(args, name, None)]
     if given:
         options = ", ".join("--" + name.replace("_", "-") for name in given)
         raise ProvisionError(
             f"{options} only apply with a profile, but none was selected"
         )
+
+
+def choose_profile(
+    args: argparse.Namespace, name: str | None, firmware: Firmware | None
+) -> Profile | None:
+    profile = select_profile(name, firmware)
+    require_profile_for_options(args, profile)
+    if profile and firmware is not None:
+        profile.check_firmware(firmware.data, args)
+    return profile
 
 
 def restore_command(port: str | None, directory: Path) -> str:
@@ -154,10 +164,13 @@ def choose_backup_dir(
     args: argparse.Namespace,
     directory: Path | None,
     pre: flasher.Preflight,
+    profile: Profile | None,
 ) -> Path:
     """Use the checked --backup-dir or pick the default, and remember it for the hints."""
     if directory is None:
-        name = getattr(args, "device", None) or pre.chip.mac.replace(":", "")
+        name = (profile.backup_name(args) if profile else None) or pre.chip.mac.replace(
+            ":", ""
+        )
         directory = backup.check_backup_dir(backup.default_backup_dir(name))
     args.backup_dir = directory
     print(f"Backup directory: {directory}")
@@ -175,7 +188,7 @@ def cmd_backup(args: argparse.Namespace) -> None:
     )
     if profile:
         profile.check_device(pre, args)
-    directory = choose_backup_dir(args, directory, pre)
+    directory = choose_backup_dir(args, directory, pre, profile)
     _ = backup.make_backup(args.port, directory, pre)
 
 
@@ -187,10 +200,7 @@ def cmd_install(args: argparse.Namespace) -> None:
         raise ProvisionError("install needs --port and --firmware")
     flasher.require_tools()
     firmware = read_firmware(args.firmware)
-    profile = select_profile(args.profile, firmware)
-    require_profile_for_options(args, profile)
-    if profile:
-        profile.check_firmware(firmware.data, args)
+    profile = choose_profile(args, args.profile, firmware)
     secrets = load_secrets(args.secrets)
     ssid, password = wifi_credentials(secrets, args.wifi_ssid)
     directory = explicit_backup_dir(args)
@@ -205,7 +215,7 @@ def cmd_install(args: argparse.Namespace) -> None:
     )
     if profile:
         profile.check_device(pre, args)
-    directory = choose_backup_dir(args, directory, pre)
+    directory = choose_backup_dir(args, directory, pre, profile)
     print(f"Firmware {args.firmware} is a factory image for the {pre.chip.chip.label}")
     image = backup.make_backup(args.port, directory, pre)
     context = profile.prepare(image.read_bytes(), args, secrets) if profile else None
@@ -281,12 +291,9 @@ def cmd_resume(args: argparse.Namespace) -> None:
     profile_name = args.profile
     if profile_name is None and firmware is None:
         profile_name = asyncio.run(device_profile(args, credentials))
-    profile = select_profile(profile_name, firmware)
-    require_profile_for_options(args, profile)
     if firmware is not None:
         check_target(firmware, stored.chip, stored.flash_size)
-        if profile:
-            profile.check_firmware(firmware.data, args)
+    profile = choose_profile(args, profile_name, firmware)
     secrets = load_secrets(args.secrets) if profile else {}
     context = (
         profile.prepare(stored.image.read_bytes(), args, secrets) if profile else None

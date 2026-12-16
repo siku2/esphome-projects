@@ -165,42 +165,35 @@ def find_credentials(
     *,
     name: str | None = None,
     fallback: Callable[[], Credentials | None] = lambda: None,
-    missing: str | None = None,
+    hint: str = "",
 ) -> tuple[str, str]:
-    """Return the host and key of the device named by the connection options.
-
-    The fallback key is used silently. Only the other sources are announced.
-    """
-    credentials = resolve_credentials(
-        args.api_key,
-        ha_url(args.ha_url),
-        host=args.host,
-        name=name,
+    """Return the host and key of the device named by the connection options."""
+    credentials = (
+        resolve_credentials(
+            args.api_key,
+            ha_url(args.ha_url),
+            host=args.host,
+            name=name,
+        )
+        or fallback()
     )
-    announce = credentials is not None
-    credentials = credentials or fallback()
     if credentials is None:
         raise ProvisionError(
-            missing
-            or f"No API key, pass --api-key, set {KEY_ENV} or give --ha-url "
-            + f"(or set {URL_ENV}) to read it from Home Assistant"
+            f"No API key, pass --api-key, set {KEY_ENV} or give --ha-url "
+            + f"(or set {URL_ENV}) to read it from Home Assistant{hint}"
         )
     host = credentials.host or args.host
     if not host:
         raise ProvisionError(
             f"{command} needs --host unless the key comes from Home Assistant"
         )
-    if announce:
-        print(f"API key from {credentials.source}")
+    print(f"API key from {credentials.source}")
     api.quiet_api_logging()
     return host, credentials.key
 
 
 def add_connection_arguments(
-    parser: argparse.ArgumentParser,
-    *,
-    host_required: bool = False,
-    api_key_help: str | None = None,
+    parser: argparse.ArgumentParser, *, host_required: bool = False
 ) -> None:
     _ = parser.add_argument(
         "--host",
@@ -210,8 +203,7 @@ def add_connection_arguments(
         else "Device address. Defaults to the host in Home Assistant",
     )
     _ = parser.add_argument(
-        "--api-key",
-        help=api_key_help or f"Noise key of the device. Defaults to {KEY_ENV}",
+        "--api-key", help=f"Noise key of the device. Defaults to {KEY_ENV}"
     )
     add_argument(parser)
 

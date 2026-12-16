@@ -64,23 +64,12 @@ async def encryption_key(connection: Connection, entry_id: str) -> str | None:
     return (result or {}).get("encryption_key")
 
 
-DATA_PATHS = (
-    ("data", "config", "data"),
-    ("data", "data"),
-    ("data", "entry", "data"),
-    ("config", "data"),
-)
-
-
 def entry_data(diagnostics: dict[str, Any]) -> dict[str, Any]:
     """Return the config entry data from the diagnostics, or an empty dict."""
-    for path in DATA_PATHS:
-        node: Any = diagnostics
-        for part in path:
-            node = node.get(part) if isinstance(node, dict) else None
-        if isinstance(node, dict) and "device_name" in node:
-            return node
-    return {}
+    node = diagnostics.get("data")
+    node = node.get("config") if isinstance(node, dict) else None
+    node = node.get("data") if isinstance(node, dict) else None
+    return node if isinstance(node, dict) and "device_name" in node else {}
 
 
 async def diagnostics(

@@ -89,7 +89,7 @@ def test_pick_by_name_without_host() -> None:
 def test_entry_data_paths() -> None:
     data = {"device_name": "n", "host": "h"}
     assert ha_socket.entry_data({"data": {"config": {"data": data}}}) == data
-    assert ha_socket.entry_data({"data": {"data": data}}) == data
+    assert ha_socket.entry_data({"data": {"data": data}}) == {}
     assert ha_socket.entry_data({"data": "x"}) == {}
 
 
