@@ -71,6 +71,7 @@ def test_safety_info_fields() -> None:
 
 def test_unknown_chips_are_refused() -> None:
     assert safety_fuses("esp32s3", "ESP32-S3")
+    assert safety_fuses("esp32c6", "ESP32-C6") == FUSES
     with pytest.raises(ProvisionError, match="not implemented"):
         _ = safety_fuses("esp32c3", "ESP32-C3")
 

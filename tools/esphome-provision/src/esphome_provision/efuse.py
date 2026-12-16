@@ -33,16 +33,18 @@ class SafetyFuses:
         ]
 
 
+ESP32S3_FUSES = SafetyFuses(
+    "SPI_BOOT_CRYPT_CNT",
+    ("SECURE_BOOT_EN",),
+    "DIS_DOWNLOAD_MODE",
+    "ENABLE_SECURITY_DOWNLOAD",
+)
 SAFETY_FUSES = {
     "esp32": SafetyFuses(
         "FLASH_CRYPT_CNT", ("ABS_DONE_0", "ABS_DONE_1"), "UART_DOWNLOAD_DIS"
     ),
-    "esp32s3": SafetyFuses(
-        "SPI_BOOT_CRYPT_CNT",
-        ("SECURE_BOOT_EN",),
-        "DIS_DOWNLOAD_MODE",
-        "ENABLE_SECURITY_DOWNLOAD",
-    ),
+    "esp32s3": ESP32S3_FUSES,
+    "esp32c6": ESP32S3_FUSES,
 }
 FLASH_ENCRYPTION_OFF = ("Disable", "0")
 
