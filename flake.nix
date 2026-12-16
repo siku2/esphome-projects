@@ -100,8 +100,154 @@
               }
             else
               pkgs.clang-tools;
+          hubDir = ./boards/sureflap/hub;
+          fetchZephyr =
+            repo: rev: hash:
+            pkgs.fetchFromGitHub {
+              owner = "zephyrproject-rtos";
+              inherit repo rev hash;
+            };
+          zephyrTools = [
+            pkgs.gcc-arm-embedded
+            pkgs.cmake
+            pkgs.ninja
+            pkgs.dtc
+            pkgs.gperf
+            (python.withPackages (ps: [
+              ps.west
+              ps.pyelftools
+              ps.pyyaml
+              ps.pykwalify
+              ps.packaging
+              ps.jsonschema
+              ps.colorama
+              ps.intelhex
+              ps.canopen
+              ps.psutil
+              ps.anytree
+              ps.natsort
+              ps.pyserial
+              ps.click
+              ps.cbor2
+              ps.cryptography
+            ]))
+          ];
+          hubZephyr = pkgs.applyPatches {
+            name = "zephyr-4-5-0-patched";
+            src =
+              fetchZephyr "zephyr" "d6e5dc6ae358a6bbe05d040e0428e4161f09d006"
+                "sha256-yUulf01nuayfpZPMPCtWzM/BTEGwoFU9muCu/M1P6Hc=";
+            patches = [ ./boards/sureflap/hub/mcuboot/flexspi-nor-mx25l3233f.patch ];
+          };
+          hubMcubootSrc = pkgs.applyPatches {
+            name = "zephyr-mcuboot-patched";
+            src = pkgs.fetchFromGitHub {
+              owner = "mcu-tools";
+              repo = "mcuboot";
+              rev = "725d63c9d5bc1bb572d802e7a768daf504186daf";
+              hash = "sha256-OHur1Z0FJaK7P1evHYilbEeSweBlaM1leg1/XYDwzNg=";
+            };
+            patches = [ ./boards/sureflap/hub/mcuboot/mcuboot-swap-serial-wait.patch ];
+          };
+          hubZephyrModules = pkgs.runCommand "zephyr-modules" { } ''
+            mkdir $out
+            cp -rs ${
+              fetchZephyr "hal_nxp" "a8b437ef366ff9a6f9bee3377dc189c4d2623f5b"
+                "sha256-x3ekG6m82m/080hhtCy1dGCFzY2Dnw6o9wgog81WFsM="
+            } $out/hal_nxp
+            cp -rs ${
+              fetchZephyr "cmsis" "512cc7e895e8491696b61f7ba8066b4a182569b8"
+                "sha256-IR4Za8TuYY7nkqK57xUJ2uWnCp7wB9B4/ZjhalLhCUU="
+            } $out/cmsis
+            cp -rs ${
+              fetchZephyr "CMSIS_6" "1c1840af7a7e757d6e2fec3ddb0e5ce0dfcc93c8"
+                "sha256-IiE4Wzh1aWgPI589n7CaoDM8l25KtrRsGwUF0r74b18="
+            } $out/cmsis_6
+            cp -rs ${
+              fetchZephyr "picolibc" "01254932e8e81085817ed61fd858648584ffe37c"
+                "sha256-fnqYMlO7u0h8ERUxDarnaEBuQCaZOeSPeG1rcCxLy3o="
+            } $out/picolibc
+            cp -rs ${hubMcubootSrc} $out/mcuboot
+            cp -rs ${
+              fetchZephyr "zcbor" "9164bd18dcd88ff9d9ef98279501fc1093571017"
+                "sha256-2lgS4KXxy3BsZvGn75vqu+v5lJOil7G1aq3/iQauH9s="
+            } $out/zcbor
+            chmod -R u+w $out
+          '';
+          hubZephyrEnv = {
+            ZEPHYR_TOOLCHAIN_VARIANT = "gnuarmemb";
+            GNUARMEMB_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
+            ZEPHYR_BASE = hubZephyr;
+            ZEPHYR_MODULES = lib.concatStringsSep ";" (
+              map (name: "${hubZephyrModules}/${name}") [
+                "hal_nxp"
+                "cmsis"
+                "cmsis_6"
+                "picolibc"
+                "mcuboot"
+                "zcbor"
+              ]
+            );
+          };
+          hubMcuboot = pkgs.stdenv.mkDerivation (
+            hubZephyrEnv
+            // {
+              name = "sureflap-hub-mcuboot";
+              src = lib.fileset.toSource {
+                root = hubDir;
+                fileset = hubDir;
+              };
+              nativeBuildInputs = zephyrTools;
+              dontConfigure = true;
+              buildPhase = ''
+                export HOME=$TMPDIR
+                cmake -GNinja -S ${hubMcubootSrc}/boot/zephyr -B build \
+                  -DBOARD=sureflap_hub -DBOARD_ROOT=$PWD/zephyr \
+                  -DEXTRA_CONF_FILE=$PWD/mcuboot/mcuboot.conf \
+                  -DEXTRA_DTC_OVERLAY_FILE=$PWD/mcuboot/mcuboot.overlay \
+                  -DUSER_CACHE_DIR=$TMPDIR/cache
+                ninja -C build
+              '';
+              installPhase = ''
+                mkdir $out
+                cp build/zephyr/zephyr.bin build/zephyr/zephyr.elf build/zephyr/zephyr.map $out/
+                cp build/zephyr/.config $out/zephyr.config
+              '';
+            }
+          );
+          hubFirstFlash = pkgs.writeShellApplication {
+            name = "sureflap-hub-first-flash";
+            runtimeInputs = [ python ];
+            text = ''
+              if [ "$#" -ne 2 ]; then
+                echo "usage: sureflap-hub-first-flash SIGNED_APP OUTPUT" >&2
+                exit 2
+              fi
+              tools=${
+                lib.fileset.toSource {
+                  root = ./tools/sureflap-hub;
+                  fileset = lib.fileset.fileFilter (file: file.hasExt "py") ./tools/sureflap-hub;
+                }
+              }
+              python3 "$tools/make_flash_image.py" ${hubMcuboot}/zephyr.bin "$1" "$2"
+              python3 "$tools/check_boot_image.py" ${hubMcuboot}/zephyr.bin --app "$1"
+            '';
+          };
         in
         {
+          inherit hubFirstFlash;
+          hubPackages = {
+            sureflap-hub-zephyr = hubZephyr;
+            sureflap-hub-zephyr-modules = hubZephyrModules;
+            sureflap-hub-mcuboot = hubMcuboot;
+            sureflap-hub-first-flash-tool = hubFirstFlash;
+          };
+          hubZephyrShell = pkgs.mkShell (
+            hubZephyrEnv
+            // {
+              packages = zephyrTools ++ [ pkgs.smpmgr ];
+            }
+          );
           inherit
             pkgs
             sdl2
@@ -218,9 +364,11 @@
           esphome,
           esphomeSim,
           esphomeProvision,
+          hubPackages,
           ...
         }:
-        {
+        hubPackages
+        // {
           inherit esphome;
           esphome-sim = esphomeSim;
           esphome-provision = esphomeProvision;
@@ -379,9 +527,15 @@
           validateConfigs,
           esphomeSim,
           esphomeProvision,
+          hubFirstFlash,
           ...
         }:
         {
+          sureflap-hub-first-flash = {
+            type = "app";
+            program = lib.getExe hubFirstFlash;
+            meta.description = "Build the first-flash image for the SureFlap hub from a signed app";
+          };
           validate-configs = {
             type = "app";
             program = lib.getExe validateConfigs;
@@ -412,9 +566,11 @@
           pythonDev,
           esphomeSim,
           esphomeProvision,
+          hubZephyrShell,
           ...
         }:
         {
+          zephyr-sureflap-hub = hubZephyrShell;
           default = pkgs.mkShell {
             packages = [
               esphome
