@@ -1,0 +1,6 @@
+imxrt:
+  board: "sureflap_hub"
+  variant: "mimxrt1021"
+  board_root: "../boards/sureflap/hub/zephyr"
+  confirm_after: "60s"
+  revert_after: "5min"
