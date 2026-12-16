@@ -37,10 +37,13 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+COMPAT_DIR = Path(__file__).parent / "compat"
+
+
 def _as_list(value: str | list[str] | None) -> list[str]:
     if value is None:
         return []
-    return [value] if isinstance(value, str) else list(value)
+    return [value] if isinstance(value, (str, Path)) else list(value)
 
 
 def zephyr_base(config: ConfigType) -> Path:
@@ -146,6 +149,7 @@ def _generate_cmake_lists() -> bool:
         "",
         "target_sources(app PRIVATE ${APP_SOURCES})",
         'target_include_directories(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")',
+        f'target_include_directories(app PRIVATE "{COMPAT_DIR.as_posix()}")',
     ]
     if defines:
         lines += [
