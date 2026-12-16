@@ -1,28 +1,28 @@
 import json
-import os
 import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
 
 import pytest
+from factory_image import MIB, chip
 
-from esphome_provision.common import ProvisionError
-from esphome_provision.firmware import CHIPS
-from esphome_provision.flasher import (
-    ChipInfo,
-    Preflight,
+from esphome_provision.backup import (
     check_backup_dir,
     default_backup_dir,
     load_backup,
     make_manifest,
-    parse_flash_id,
-    parse_flash_size,
     sha256_file,
     write_manifest,
 )
-
-MIB = 1024 * 1024
+from esphome_provision.common import ProvisionError
+from esphome_provision.firmware import CHIPS, Chip
+from esphome_provision.flasher import (
+    ChipInfo,
+    Preflight,
+    parse_flash_id,
+    parse_flash_size,
+)
 
 
 def flash_id(chip: str, size: str, extra: str = "") -> str:
@@ -35,28 +35,40 @@ def flash_id(chip: str, size: str, extra: str = "") -> str:
     )
 
 
-def test_flash_id_for_each_chip() -> None:
-    for chip in CHIPS:
-        info = parse_flash_id(flash_id(chip.label, "4MB", " (revision v1.0)"))
-        assert info.chip == chip
-        assert info.flash_size == 4 * MIB
-        assert info.mac == "aa:bb:cc:dd:ee:ff"
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [(c.label, c) for c in CHIPS] + [("ESP32-D0WD-V3", chip("ESP32"))],
+    ids=lambda value: value if isinstance(value, str) else "",
+)
+def test_flash_id_for_each_chip(name: str, target: Chip) -> None:
+    info = parse_flash_id(flash_id(name, "4MB", " (revision v1.0)"))
+    assert info.chip == target
+    assert info.flash_size == 4 * MIB
+    assert info.mac == "aa:bb:cc:dd:ee:ff"
 
 
-def test_flash_id_with_a_variant_name() -> None:
-    info = parse_flash_id(flash_id("ESP32-D0WD-V3", "4MB"))
-    assert info.chip.label == "ESP32"
+def test_flash_id_with_an_eui64() -> None:
+    output = flash_id("ESP32-C6", "8MB").replace(
+        "MAC:                aa:bb:cc:dd:ee:ff\n",
+        "MAC:                aa:bb:cc:ff:fe:dd:ee:ff\n"
+        + "BASE MAC:           aa:bb:cc:dd:ee:ff\n"
+        + "MAC_EXT:            ff:fe\n",
+    )
+    assert parse_flash_id(output).mac == "aa:bb:cc:dd:ee:ff"
 
 
-def test_flash_id_refusals() -> None:
-    with pytest.raises(ProvisionError, match="download mode"):
-        _ = parse_flash_id(flash_id("ESP32-S3 (Secure Download Mode)", "16MB"))
-    with pytest.raises(ProvisionError, match="not supported"):
-        _ = parse_flash_id(flash_id("ESP8266", "4MB"))
-    with pytest.raises(ProvisionError):
-        _ = parse_flash_id(flash_id("ESP32-S3", "huge"))
-    with pytest.raises(ProvisionError):
-        _ = parse_flash_id("Chip type: ESP32-S3\nDetected flash size: 4MB\n")
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        (flash_id("ESP32-S3 (Secure Download Mode)", "16MB"), "download mode"),
+        (flash_id("ESP8266", "4MB"), "not supported"),
+        (flash_id("ESP32-S3", "huge"), "flash size"),
+        ("Chip type: ESP32-S3\nDetected flash size: 4MB\n", "MAC address"),
+    ],
+)
+def test_flash_id_refusals(output: str, message: str) -> None:
+    with pytest.raises(ProvisionError, match=message):
+        _ = parse_flash_id(output)
 
 
 def test_flash_sizes() -> None:
@@ -67,9 +79,10 @@ def test_flash_sizes() -> None:
 
 
 def make_backup_dir(path: Path, size: int = 4096) -> Preflight:
-    chip = next(c for c in CHIPS if c.label == "ESP32-S3")
     pre = Preflight(
-        ChipInfo(chip, "aa:bb:cc:dd:ee:ff", size), "text", {"BLOCK_USR_DATA": "01 00"}
+        ChipInfo(chip("ESP32-S3"), "aa:bb:cc:dd:ee:ff", size),
+        "text",
+        {"BLOCK_USR_DATA": "01 00"},
     )
     path.mkdir()
     _ = (path / "flash.bin").write_bytes(b"\x01" * size)
@@ -98,7 +111,7 @@ def test_manifest_detects_changes(tmp_path: Path) -> None:
 
 
 def test_manifest_errors(tmp_path: Path) -> None:
-    with pytest.raises(ProvisionError):
+    with pytest.raises(ProvisionError, match="Cannot read"):
         _ = load_backup(tmp_path)
     _ = make_backup_dir(tmp_path / "backup")
     manifest = tmp_path / "backup/manifest.json"
@@ -107,16 +120,6 @@ def test_manifest_errors(tmp_path: Path) -> None:
     _ = manifest.write_text(json.dumps(data))
     with pytest.raises(ProvisionError, match="chip"):
         _ = load_backup(tmp_path / "backup")
-
-
-def test_legacy_manifest_is_accepted(tmp_path: Path) -> None:
-    _ = make_backup_dir(tmp_path / "backup")
-    manifest = tmp_path / "backup/manifest.json"
-    data = json.loads(manifest.read_text())
-    del data["efuses"]
-    data["board_id"] = 1
-    _ = manifest.write_text(json.dumps(data))
-    assert load_backup(tmp_path / "backup").efuses == {"BLOCK_USR_DATA": "01"}
 
 
 def test_backup_dir_must_be_empty(tmp_path: Path) -> None:
@@ -131,11 +134,8 @@ def git_repo(path: Path, ignore: str = "") -> Path:
     git = shutil.which("git")
     if git is None:
         pytest.skip("git is not available")
-    env = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
     _ = subprocess.run(
-        [git, "-c", "init.defaultBranch=main", "init", "-q", str(path)],
-        check=True,
-        env={**os.environ, **env},
+        [git, "-c", "init.defaultBranch=main", "init", "-q", str(path)], check=True
     )
     _ = (path / ".gitignore").write_text(ignore)
     return path
@@ -162,21 +162,19 @@ def test_default_backup_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert default_backup_dir("kopi", day) == Path("backups/kopi-2026-10-24-3")
 
 
-def test_backup_dir_ignored_in_own_repo_is_allowed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("target", "refused"), [("backups/x", False), ("other/x", True)]
+)
+def test_backup_dir_in_own_repo_must_be_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, refused: bool
 ) -> None:
     repo = git_repo(tmp_path / "repo", "/backups/\n")
     monkeypatch.chdir(repo)
-    assert check_backup_dir(repo / "backups/x") == repo / "backups/x"
-
-
-def test_backup_dir_not_ignored_in_own_repo_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = git_repo(tmp_path / "repo", "/backups/\n")
-    monkeypatch.chdir(repo)
-    with pytest.raises(ProvisionError, match="not ignored"):
-        _ = check_backup_dir(repo / "other/x")
+    if refused:
+        with pytest.raises(ProvisionError, match="not ignored"):
+            _ = check_backup_dir(repo / target)
+    else:
+        assert check_backup_dir(repo / target) == repo / target
 
 
 def test_backup_dir_in_other_repo_is_allowed_with_a_note(

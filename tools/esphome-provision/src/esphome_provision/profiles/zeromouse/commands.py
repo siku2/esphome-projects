@@ -7,8 +7,8 @@ from pathlib import Path
 from aioesphomeapi.client import ExecuteServiceDataType
 
 from esphome_provision import api, ha
-from esphome_provision.common import KEY_ENV, ProvisionError
-from esphome_provision.flasher import load_backup
+from esphome_provision.backup import load_backup
+from esphome_provision.common import ProvisionError
 from esphome_provision.profiles.zeromouse.nvs import (
     StockIdentity,
     identity_from_image,
@@ -21,7 +21,7 @@ from esphome_provision.profiles.zeromouse.steps import (
     cloud_values,
     s3_values,
 )
-from esphome_provision.secrets import load_secrets
+from esphome_provision.secrets_file import load_secrets
 
 
 def load_identity(args: argparse.Namespace) -> StockIdentity:
@@ -39,23 +39,14 @@ def load_identity(args: argparse.Namespace) -> StockIdentity:
     return identity
 
 
-def api_key(args: argparse.Namespace, secrets: dict[str, str] | None) -> str:
-    credentials = ha.resolve_credentials(
-        args.api_key, ha.ha_url(args.ha_url), host=args.host
-    )
-    if credentials:
-        print(f"API key from {credentials.source}")
-        return credentials.key
-    key = None
-    if args.device:
-        secrets = secrets if secrets is not None else load_secrets(args.secrets)
-        key = secrets.get(f"{args.device}_api_encryption_key")
-    if not key:
-        raise ProvisionError(
-            f"No API key, pass --api-key, set {KEY_ENV}, give --ha-url or give --device "
-            + "with <device>_api_encryption_key in the secrets"
-        )
-    return key
+def secrets_credentials(
+    args: argparse.Namespace, secrets: dict[str, str] | None
+) -> ha.Credentials | None:
+    if not args.device:
+        return None
+    secrets = secrets if secrets is not None else load_secrets(args.secrets)
+    key = secrets.get(f"{args.device}_api_encryption_key")
+    return ha.Credentials(key, "the secrets file") if key else None
 
 
 async def run(
@@ -64,10 +55,15 @@ async def run(
     action: str,
     values: ExecuteServiceDataType,
 ) -> None:
-    api.quiet_api_logging()
+    host, key = ha.find_credentials(
+        args,
+        "zeromouse",
+        fallback=lambda: secrets_credentials(args, secrets),
+        hint=" or give --device with <device>_api_encryption_key in the secrets",
+    )
     factory = api.session_factory(
-        args.host,
-        api_key(args, secrets),
+        host,
+        key,
         mac=None,
         project_name=PROJECT_NAME,
         default_timeout=30,
@@ -111,10 +107,8 @@ def add_subcommands(
 
     def add(name: str, help_text: str) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=help_text)
-        _ = sub.add_argument("--host", required=True, help="Address of the device")
+        ha.add_connection_arguments(sub, host_required=True)
         _ = sub.add_argument("--device", help="Secret name prefix, for example kopi")
-        _ = sub.add_argument("--api-key", help=f"Defaults to {KEY_ENV}")
-        ha.add_argument(sub)
         _ = sub.add_argument(
             "--secrets", type=Path, help="Defaults to devices/secrets.yaml"
         )
