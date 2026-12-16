@@ -1,0 +1,40 @@
+substitutions:
+  name: "surenet-hub"
+  friendly_name: "SureNet Hub"
+  flap_name: "Cat Flap"
+  language: "en"
+  pets: []
+  components_source:
+    type: "local"
+    path: "../components"
+
+packages:
+  base: !include ../../base/common.yaml
+  board: !include ../../boards/sureflap/hub/hub.yaml
+  core: !include core.yaml
+
+external_components:
+- source: "${components_source}"
+  components: ["imxrt", "ethernet", "logger"]
+
+debug: !remove
+
+text_sensor:
+- id: !remove "base_debug"
+
+ethernet:
+
+socket:
+  implementation: "bsd_sockets"
+
+api:
+  listen_backlog: 4
+  max_connections: 4
+  max_send_queue: 8
+
+ota:
+- platform: "imxrt"
+
+time:
+- id: !extend "base_homeassistant_time"
+  timezone: !remove
