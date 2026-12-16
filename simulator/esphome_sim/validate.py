@@ -1,6 +1,7 @@
 """Check and convert values before they are sent to the device."""
 
 import math
+import shlex
 from collections.abc import Mapping, Sequence
 from typing import TypeIs
 
@@ -74,10 +75,13 @@ def check_light(entity: Entity, command: LightCommand) -> LightCommand:
 def parse_light(text: str, what: str) -> LightCommand:
     """Parse `on`, `off` or space separated `brightness=`, `rgb=` and `effect=`.
 
-    Brightness is in percent and rgb is a hex color like ff8000. Any key turns
-    the light on.
+    Brightness is in percent and rgb is a hex color like ff8000. Quote values
+    with spaces, like effect="Candles & Fireflies". Any key turns the light on.
     """
-    words = text.split()
+    try:
+        words = shlex.split(text)
+    except ValueError as err:
+        raise SimError(f"{what}: {err}") from err
     if len(words) == 1 and words[0].lower() in TRUE_WORDS | FALSE_WORDS:
         return LightCommand(on=parse_bool(words[0], what))
     brightness: float | None = None

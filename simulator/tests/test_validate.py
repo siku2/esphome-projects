@@ -155,6 +155,11 @@ def light(effects: tuple[str, ...] = ("None", "Rainbow")) -> Entity:
     )
 
 
+def test_parse_light_quoted_effect() -> None:
+    command = parse_light('effect="Candles & Fireflies"', "leds")
+    assert command.effect == "Candles & Fireflies"
+
+
 def test_parse_light_on_off() -> None:
     assert parse_light("on", "leds") == LightCommand(on=True)
     assert parse_light("OFF", "leds") == LightCommand(on=False)
@@ -168,7 +173,7 @@ def test_parse_light_pairs_turn_it_on() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["", "dim", "brightness", "rgb=fff", "rgb=zzzzzz", "hue=3"]
+    "text", ["", "dim", "brightness", "rgb=fff", "rgb=zzzzzz", "hue=3", 'effect="open']
 )
 def test_parse_light_rejects(text: str) -> None:
     with pytest.raises(SimError):
