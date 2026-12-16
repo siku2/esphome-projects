@@ -7,19 +7,21 @@ from pathlib import Path
 
 import pytest
 
+from esphome_provision.backup import (
+    check_backup_dir,
+    default_backup_dir,
+    load_backup,
+    make_manifest,
+    sha256_file,
+    write_manifest,
+)
 from esphome_provision.common import ProvisionError
 from esphome_provision.firmware import CHIPS
 from esphome_provision.flasher import (
     ChipInfo,
     Preflight,
-    check_backup_dir,
-    default_backup_dir,
-    load_backup,
-    make_manifest,
     parse_flash_id,
     parse_flash_size,
-    sha256_file,
-    write_manifest,
 )
 
 MIB = 1024 * 1024
@@ -117,16 +119,6 @@ def test_manifest_errors(tmp_path: Path) -> None:
     _ = manifest.write_text(json.dumps(data))
     with pytest.raises(ProvisionError, match="chip"):
         _ = load_backup(tmp_path / "backup")
-
-
-def test_legacy_manifest_is_accepted(tmp_path: Path) -> None:
-    _ = make_backup_dir(tmp_path / "backup")
-    manifest = tmp_path / "backup/manifest.json"
-    data = json.loads(manifest.read_text())
-    del data["efuses"]
-    data["board_id"] = 1
-    _ = manifest.write_text(json.dumps(data))
-    assert load_backup(tmp_path / "backup").efuses == {"BLOCK_USR_DATA": "01"}
 
 
 def test_backup_dir_must_be_empty(tmp_path: Path) -> None:

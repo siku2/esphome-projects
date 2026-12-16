@@ -14,6 +14,7 @@ VERSION = 1
 IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
 LOG_IP = re.compile(r"IP Address:\s*(\d{1,3}(?:\.\d{1,3}){3})")
 MAX_TRANSCRIPT = 1 << 20
+SETTLE_S = 5.0
 
 
 class PacketType(IntEnum):
@@ -189,9 +190,18 @@ class ImprovClient:
             f"The device did not answer over Improv serial within {timeout:.0f} s"
         )
 
-    def send_wifi(
-        self, ssid: str, password: str, timeout: float, settle: float = 5.0
-    ) -> ImprovResult:
+    def _check_packet(self, packet: Packet) -> None:
+        if (
+            packet.type == PacketType.ERROR_STATE
+            and packet.data
+            and packet.data[0] != 0
+        ):
+            raise ProvisionError(
+                "Improv error: "
+                + ERROR_NAMES.get(packet.data[0], f"code {packet.data[0]:#x}")
+            )
+
+    def send_wifi(self, ssid: str, password: str, timeout: float) -> ImprovResult:
         if not 1 <= len(ssid.encode()) <= 32:
             raise ProvisionError("The Wi-Fi SSID must be 1 to 32 bytes long")
         if len(password.encode()) > 63:
@@ -202,15 +212,7 @@ class ImprovClient:
         urls: list[str] | None = None
         while time.monotonic() < deadline:
             for packet in self._read():
-                if (
-                    packet.type == PacketType.ERROR_STATE
-                    and packet.data
-                    and packet.data[0] != 0
-                ):
-                    raise ProvisionError(
-                        "Improv error: "
-                        + ERROR_NAMES.get(packet.data[0], f"code {packet.data[0]:#x}")
-                    )
+                self._check_packet(packet)
                 if packet.type == PacketType.CURRENT_STATE and packet.data[:1] == bytes(
                     [State.PROVISIONED]
                 ):
@@ -220,7 +222,7 @@ class ImprovClient:
                     if command in (Command.WIFI_SETTINGS, Command.GET_CURRENT_STATE):
                         urls = strings
             if provisioned_at is not None and (
-                urls is not None or time.monotonic() - provisioned_at > settle
+                urls is not None or time.monotonic() - provisioned_at > SETTLE_S
             ):
                 break
         else:
