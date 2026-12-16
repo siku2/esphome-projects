@@ -1,0 +1,84 @@
+# Gledopto GL-C-015WL-D
+#
+# ESP32 WLED digital LED controller with a PDM microphone (PCB-015WL-A).
+#
+# The LED data outputs go through a 5 V level shifter:
+#
+# - Output 1: GPIO16
+# - Output 2: GPIO2
+#
+# GPIO13 is a spare screw terminal. Flash over the internal USB-C port (CH340
+# with auto-reset).
+#
+# ## Variables
+#
+# ## Namespace
+#
+# `gl015`
+#
+# ## Components
+#
+# ### Binary Sensor
+#
+# - `gl015_button`: The "Opt/Reset" button.
+#
+# ### I2S Audio
+#
+# - `gl015_i2s_audio`: The I2S bus of the microphone.
+#
+# ### Microphone
+#
+# - `gl015_microphone`: The built-in PDM microphone.
+#
+# ### Power Supply
+#
+# - `gl015_led_power`: Relay for the LED supply. Reference it from the lights.
+
+substitutions:
+  language: "en"
+  i18n:
+    gl015:
+      de:
+        button: "Taste"
+
+      en:
+        button: "Button"
+
+esp32:
+  board: "esp32dev"
+  flash_size: "4MB"
+  framework:
+    type: "esp-idf"
+
+binary_sensor:
+- id: "gl015_button"
+  name: "${i18n.gl015[language].button}"
+  entity_category: "DIAGNOSTIC"
+  platform: "gpio"
+  filters:
+  - delayed_on_off: "10ms"
+  pin:
+    number: "GPIO17"
+    mode:
+      input: true
+      pullup: true
+    inverted: true
+
+power_supply:
+- id: "gl015_led_power"
+  pin: "GPIO18"
+  enable_on_boot: false
+
+i2s_audio:
+- id: "gl015_i2s_audio"
+  i2s_lrclk_pin:
+    number: "GPIO15"
+    ignore_strapping_warning: true
+
+microphone:
+- id: "gl015_microphone"
+  platform: "i2s_audio"
+  i2s_audio_id: "gl015_i2s_audio"
+  i2s_din_pin: "GPIO32"
+  adc_type: "external"
+  pdm: true
