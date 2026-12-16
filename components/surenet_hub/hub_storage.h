@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include <cstdint>
 #include <string>
@@ -17,9 +17,9 @@ struct StoredProvisioning {
   std::vector<surenet::KnownDevice> devices;
 };
 
-/// Reads the NVS namespace. Returns false when the hub is not provisioned.
+/// Reads the stored identity. Returns false when the hub is not provisioned.
 bool load_provisioning(StoredProvisioning &out);
-/// Replaces everything in the namespace. The EUIs are in air order.
+/// Replaces everything that is stored. The EUIs are in air order.
 bool store_provisioning(const StoredProvisioning &in);
 bool clear_provisioning();
 bool store_devices(const std::vector<uint8_t> &blob);

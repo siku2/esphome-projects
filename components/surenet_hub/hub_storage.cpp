@@ -1,15 +1,21 @@
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include "hub_storage.h"
 
+#include "esphome/core/helpers.h"
+
+#ifdef USE_ESP32
 #include <nvs.h>
 
 #include <algorithm>
 
-#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "hub_records.h"
+#endif
 
 namespace esphome::surenet_hub {
+
+#ifdef USE_ESP32
 
 static const char *const TAG = "surenet_hub.storage";
 static const char *const NAMESPACE = "surenet_hub";
@@ -19,24 +25,12 @@ static const char *const KEY_KEY_MASK = "key_mask";
 static const char *const KEY_FLAP_EUI = "flap_eui";
 static const char *const KEY_COUNTER = "counter";
 static const char *const KEY_DEVICES = "devices";
-static constexpr size_t DEVICE_RECORD_SIZE = 9;
 
 namespace {
 
 template<size_t N> bool read_array(nvs_handle_t handle, const char *key, std::array<uint8_t, N> &out) {
   size_t length = N;
   return nvs_get_blob(handle, key, out.data(), &length) == ESP_OK && length == N;
-}
-
-std::vector<surenet::KnownDevice> decode_devices(const std::vector<uint8_t> &blob) {
-  std::vector<surenet::KnownDevice> devices;
-  for (size_t i = 0; i + DEVICE_RECORD_SIZE <= blob.size(); i += DEVICE_RECORD_SIZE) {
-    surenet::KnownDevice device;
-    std::copy_n(blob.begin() + i, device.mac.size(), device.mac.begin());
-    device.product_type = blob[i + device.mac.size()];
-    devices.push_back(device);
-  }
-  return devices;
 }
 
 bool finish(nvs_handle_t handle, esp_err_t err) {
@@ -114,6 +108,8 @@ bool store_counter(uint16_t counter) {
     return false;
   return finish(handle, nvs_set_u16(handle, KEY_COUNTER, counter));
 }
+
+#endif  // USE_ESP32
 
 bool parse_hex_bytes(const std::string &text, uint8_t *out, size_t length) {
   if (text.size() != length * 2)
