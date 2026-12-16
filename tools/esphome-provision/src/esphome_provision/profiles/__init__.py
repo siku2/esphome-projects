@@ -8,44 +8,32 @@ from esphome_provision.common import ProvisionError
 from esphome_provision.flasher import ChipInfo, Preflight
 
 
-class ArgumentAdder(Protocol):
-    def add_argument(self, *name_or_flags: str, **kwargs: Any) -> argparse.Action: ...
-
-
 class Profile(Protocol):
     name: str
     project_name: bytes
     efuse_names: tuple[str, ...]
 
-    def add_install_arguments(self, parser: ArgumentAdder) -> None:
-        """Add the profile options to the install and backup commands."""
+    def add_install_arguments(self, parser: argparse._ArgumentGroup) -> None: ...
 
-    def resume_arguments(self, args: argparse.Namespace) -> list[str]:
-        """Return the profile options of args as a command line for install --resume."""
+    def resume_arguments(self, args: argparse.Namespace) -> list[str]: ...
 
-    def check_firmware(self, data: bytes, args: argparse.Namespace) -> None:
-        """Refuse a firmware that does not fit the profile and the options."""
+    def check_firmware(self, data: bytes, args: argparse.Namespace) -> None: ...
 
-    def check_chip(self, chip: ChipInfo) -> None:
-        """Refuse a chip or flash size the profile does not support."""
+    def check_chip(self, chip: ChipInfo) -> None: ...
 
-    def check_device(self, pre: Preflight, args: argparse.Namespace) -> None:
-        """Refuse a device whose eFuses do not fit the options."""
+    def check_device(self, pre: Preflight, args: argparse.Namespace) -> None: ...
 
     def prepare(
         self, image: bytes, args: argparse.Namespace, secrets: dict[str, str]
-    ) -> Any:
-        """Read what the provisioning needs from the backup image. May refuse."""
+    ) -> Any: ...
 
     async def provision(
         self, factory: SessionFactory, context: Any, args: argparse.Namespace
-    ) -> None:
-        """Run the API steps once the device is on Wi-Fi."""
+    ) -> None: ...
 
     def add_subcommands(
         self, subparsers: "argparse._SubParsersAction[argparse.ArgumentParser]"
-    ) -> None:
-        """Add the profile commands."""
+    ) -> None: ...
 
 
 def all_profiles() -> dict[str, Profile]:

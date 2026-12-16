@@ -7,22 +7,15 @@
   upload   Upload a firmware image to an installed device over the air.
   ha       Log in to or out of Home Assistant.
 
-Profiles add project specific checks, steps and commands, for example
-"zeromouse". The profile is picked from --profile or from the project name
-in the firmware. Without a profile, install stops after the Wi-Fi setup and
-a basic check over the API.
+A profile adds project specific checks, steps and commands. It is picked from
+--profile or from the project name in the firmware.
 
 Backups hold device keys. Without --backup-dir they go to
-backups/<name>-<date> in the current directory, where <name> is the device
-name or the MAC address. A backup inside a git work tree must be ignored
-there, or the work tree must not be the esphome-projects repository.
+backups/<name>-<date> in the current directory.
 
-The API key defaults to all zeros. If the device already has a key, for
-example from Home Assistant, the commands for installed devices look for it in
-this order: --api-key, ESPHOME_API_KEY, then Home Assistant. Give its address
-with --ha-url or ESPHOME_PROVISION_HA_URL. Log in once with "ha login", or set
-ESPHOME_PROVISION_HA_TOKEN to a long-lived token. Only "install --resume",
-"logs", "upload" and the profile commands read the key from Home Assistant.
+Commands for installed devices take the API key from --api-key, then
+ESPHOME_API_KEY, then Home Assistant (--ha-url or ESPHOME_PROVISION_HA_URL,
+log in once with "ha login").
 """
 
 import argparse
@@ -32,7 +25,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from esphome_provision import api, flasher, ha, logs, upload
+from esphome_provision import api, backup, flasher, ha, logs, upload
 from esphome_provision.common import KEY_ENV, MAC, ProvisionError
 from esphome_provision.firmware import (
     Firmware,
@@ -42,7 +35,7 @@ from esphome_provision.firmware import (
     read_firmware,
 )
 from esphome_provision.profiles import Profile, all_profiles, detect_profile
-from esphome_provision.secrets import load_secrets, wifi_credentials
+from esphome_provision.secrets_file import load_secrets, wifi_credentials
 from esphome_provision.wifi import improv_host, wait_for_port
 
 APP = "nix run .#esphome-provision --"
@@ -154,16 +147,18 @@ def profile_efuses(profile: Profile | None) -> tuple[str, ...]:
 
 
 def explicit_backup_dir(args: argparse.Namespace) -> Path | None:
-    return flasher.check_backup_dir(args.backup_dir) if args.backup_dir else None
+    return backup.check_backup_dir(args.backup_dir) if args.backup_dir else None
 
 
 def choose_backup_dir(
-    args: argparse.Namespace, directory: Path | None, pre: flasher.Preflight
+    args: argparse.Namespace,
+    directory: Path | None,
+    pre: flasher.Preflight,
 ) -> Path:
     """Use the checked --backup-dir or pick the default, and remember it for the hints."""
     if directory is None:
         name = getattr(args, "device", None) or pre.chip.mac.replace(":", "")
-        directory = flasher.check_backup_dir(flasher.default_backup_dir(name))
+        directory = backup.check_backup_dir(backup.default_backup_dir(name))
     args.backup_dir = directory
     print(f"Backup directory: {directory}")
     return directory
@@ -181,7 +176,7 @@ def cmd_backup(args: argparse.Namespace) -> None:
     if profile:
         profile.check_device(pre, args)
     directory = choose_backup_dir(args, directory, pre)
-    _ = flasher.make_backup(args.port, directory, pre)
+    _ = backup.make_backup(args.port, directory, pre)
 
 
 def cmd_install(args: argparse.Namespace) -> None:
@@ -212,7 +207,7 @@ def cmd_install(args: argparse.Namespace) -> None:
         profile.check_device(pre, args)
     directory = choose_backup_dir(args, directory, pre)
     print(f"Firmware {args.firmware} is a factory image for the {pre.chip.chip.label}")
-    image = flasher.make_backup(args.port, directory, pre)
+    image = backup.make_backup(args.port, directory, pre)
     context = profile.prepare(image.read_bytes(), args, secrets) if profile else None
     restore = restore_command(args.port, directory)
     print(f"To undo everything later run: {restore}\n")
@@ -225,18 +220,35 @@ def cmd_install(args: argparse.Namespace) -> None:
         flasher.erase_flash(port, chip)
         flashed = True
         print("Writing the firmware")
-        flasher.write_image(port, chip, 0, args.firmware, what="Writing the firmware")
+        flasher.write_image(port, chip, args.firmware, what="Writing the firmware")
         port = wait_for_port(port, pre.chip.mac, 40)
         host = improv_host(port, ssid, password, args.host)
         print(f"The device is on Wi-Fi at {host}")
         credentials = ha.resolve_credentials(args.api_key, None)
-        asyncio.run(
-            api_phase(host, pre.chip.mac, profile, context, args, firmware, credentials)
-        )
     except BaseException:
         fail_hint(args, profile, host, flashed)
         raise
-    print_done(pre.chip.mac, directory, restore)
+    provision_and_finish(
+        args, profile, context, firmware, credentials, pre.chip.mac, host, restore
+    )
+
+
+def provision_and_finish(
+    args: argparse.Namespace,
+    profile: Profile | None,
+    context: object,
+    firmware: Firmware | None,
+    credentials: ha.Credentials | None,
+    mac: str,
+    host: str,
+    restore: str,
+) -> None:
+    try:
+        asyncio.run(api_phase(host, mac, profile, context, args, firmware, credentials))
+    except BaseException:
+        fail_hint(args, profile, host, True)
+        raise
+    print_done(mac, args.backup_dir, restore)
 
 
 async def device_profile(
@@ -261,9 +273,9 @@ def cmd_resume(args: argparse.Namespace) -> None:
         raise ProvisionError("install --resume needs --host")
     if not args.backup_dir:
         raise ProvisionError("install --resume needs --backup-dir")
-    backup = flasher.load_backup(args.backup_dir)
+    stored = backup.load_backup(args.backup_dir)
     credentials = ha.resolve_credentials(
-        args.api_key, ha.ha_url(args.ha_url), mac=backup.mac
+        args.api_key, ha.ha_url(args.ha_url), mac=stored.mac
     )
     firmware = read_firmware(args.firmware) if args.firmware else None
     profile_name = args.profile
@@ -272,23 +284,23 @@ def cmd_resume(args: argparse.Namespace) -> None:
     profile = select_profile(profile_name, firmware)
     require_profile_for_options(args, profile)
     if firmware is not None:
-        check_target(firmware, backup.chip, backup.flash_size)
+        check_target(firmware, stored.chip, stored.flash_size)
         if profile:
             profile.check_firmware(firmware.data, args)
     secrets = load_secrets(args.secrets) if profile else {}
     context = (
-        profile.prepare(backup.image.read_bytes(), args, secrets) if profile else None
+        profile.prepare(stored.image.read_bytes(), args, secrets) if profile else None
     )
-    try:
-        asyncio.run(
-            api_phase(
-                args.host, backup.mac, profile, context, args, firmware, credentials
-            )
-        )
-    except BaseException:
-        fail_hint(args, profile, args.host, True)
-        raise
-    print_done(backup.mac, args.backup_dir, restore_command(args.port, args.backup_dir))
+    provision_and_finish(
+        args,
+        profile,
+        context,
+        firmware,
+        credentials,
+        stored.mac,
+        args.host,
+        restore_command(args.port, args.backup_dir),
+    )
 
 
 def print_done(mac: str, directory: Path, restore: str) -> None:
@@ -303,10 +315,10 @@ def print_done(mac: str, directory: Path, restore: str) -> None:
 
 def cmd_restore(args: argparse.Namespace) -> None:
     flasher.require_tools()
-    backup = None
+    stored = None
     if args.backup_dir:
-        backup = flasher.load_backup(args.backup_dir)
-        image, mac, allow = backup.image, backup.mac, args.allow_other_device
+        stored = backup.load_backup(args.backup_dir)
+        image, mac, allow = stored.image, stored.mac, args.allow_other_device
     else:
         if not args.image or not args.expect_mac:
             raise ProvisionError(
@@ -315,7 +327,7 @@ def cmd_restore(args: argparse.Namespace) -> None:
         if not MAC.fullmatch(args.expect_mac):
             raise ProvisionError("--expect-mac must look like aa:bb:cc:dd:ee:ff")
         image, mac, allow = args.image, args.expect_mac, False
-    flasher.restore(args.port, image, mac, allow_other=allow, backup=backup)
+    flasher.restore(args.port, image, mac, allow_other=allow, backup=stored)
 
 
 def build_parser() -> argparse.ArgumentParser:

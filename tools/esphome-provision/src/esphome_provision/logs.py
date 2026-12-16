@@ -6,7 +6,6 @@ import asyncio
 from aioesphomeapi import LogLevel
 
 from esphome_provision import api, ha
-from esphome_provision.common import KEY_ENV, ProvisionError
 
 LEVELS = ("none", "error", "warn", "info", "config", "debug", "verbose", "very_verbose")
 FIRST_CONNECT_TIMEOUT = 30
@@ -41,23 +40,9 @@ async def stream(host: str, psk: str, level: LogLevel) -> None:
 
 
 def cmd_logs(args: argparse.Namespace) -> None:
-    credentials = ha.resolve_credentials(
-        args.api_key, ha.ha_url(args.ha_url), host=args.host, name=args.device
-    )
-    if credentials is None:
-        raise ProvisionError(
-            f"No API key, pass --api-key, set {KEY_ENV} or give --ha-url "
-            + f"(or set {ha.URL_ENV}) to read it from Home Assistant"
-        )
-    host = credentials.host or args.host
-    if not host:
-        raise ProvisionError(
-            "logs needs --host unless the key comes from Home Assistant"
-        )
-    print(f"API key from {credentials.source}")
-    api.quiet_api_logging()
+    host, key = ha.find_credentials(args, "logs", name=args.device)
     level = LogLevel[f"LOG_LEVEL_{args.level.upper()}"]
-    asyncio.run(stream(host, credentials.key, level))
+    asyncio.run(stream(host, key, level))
 
 
 def add_command(
@@ -65,17 +50,11 @@ def add_command(
 ) -> None:
     logs = subparsers.add_parser("logs", help="Stream the log of an installed device")
     _ = logs.add_argument("device", help="Device name, for example bean-kopi")
-    _ = logs.add_argument(
-        "--host", help="Device address. Defaults to the host in Home Assistant"
-    )
-    _ = logs.add_argument(
-        "--api-key", help=f"Noise key of the device. Defaults to {KEY_ENV}"
-    )
+    ha.add_connection_arguments(logs)
     _ = logs.add_argument(
         "--level",
         choices=LEVELS,
         default="very_verbose",
         help="The device limits this to its own maximum level",
     )
-    ha.add_argument(logs)
     logs.set_defaults(handler=cmd_logs)

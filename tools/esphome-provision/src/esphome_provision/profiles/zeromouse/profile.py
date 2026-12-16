@@ -1,12 +1,9 @@
 """The ZeroMOUSE profile."""
 
 import argparse
-from typing import Any
 
-from esphome_provision.api import SessionFactory
 from esphome_provision.common import ProvisionError
 from esphome_provision.flasher import ChipInfo, Preflight
-from esphome_provision.profiles import ArgumentAdder
 from esphome_provision.profiles.zeromouse import commands, steps
 from esphome_provision.profiles.zeromouse.efuse import (
     USER_DATA,
@@ -30,10 +27,12 @@ def check_s3_arguments(args: argparse.Namespace) -> None:
 
 class ZeroMouseProfile:
     name: str = "zeromouse"
-    project_name: bytes = b"siku2.zeromouse"
+    project_name: bytes = steps.PROJECT_NAME.encode()
     efuse_names: tuple[str, ...] = (USER_DATA,)
+    provision = staticmethod(steps.provision)
+    add_subcommands = staticmethod(commands.add_subcommands)
 
-    def add_install_arguments(self, parser: ArgumentAdder) -> None:
+    def add_install_arguments(self, parser: argparse._ArgumentGroup) -> None:
         _ = parser.add_argument(
             "--board",
             choices=BOARDS,
@@ -100,13 +99,3 @@ class ZeroMouseProfile:
         settings = stock_settings(content, skip=skip)
         print(f"  {len(settings)} stock settings to carry over")
         return steps.Context(identity, s3, settings)
-
-    async def provision(
-        self, factory: SessionFactory, context: Any, args: argparse.Namespace
-    ) -> None:
-        await steps.provision(factory, context, args)
-
-    def add_subcommands(
-        self, subparsers: "argparse._SubParsersAction[argparse.ArgumentParser]"
-    ) -> None:
-        commands.add_subcommands(subparsers)

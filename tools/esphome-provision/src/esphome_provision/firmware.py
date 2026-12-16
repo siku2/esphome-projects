@@ -91,8 +91,6 @@ def check_target(firmware: Firmware, chip: Chip, flash_size: int) -> None:
             f"The firmware needs {firmware.flash_size >> 20} MiB of flash, "
             + f"the device has {flash_size >> 20} MiB"
         )
-    if len(firmware.data) > flash_size:
-        raise ProvisionError("The firmware is larger than the flash")
 
 
 def check_project(firmware: Firmware, project_name: bytes) -> None:

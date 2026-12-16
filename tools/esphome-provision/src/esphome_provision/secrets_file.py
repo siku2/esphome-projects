@@ -1,28 +1,12 @@
 """Read the secrets file and look up Wi-Fi credentials."""
 
 import getpass
-import subprocess
 from pathlib import Path
 
 import yaml
 
+from esphome_provision.backup import repo_root
 from esphome_provision.common import ProvisionError
-
-
-def repo_root() -> Path:
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ProvisionError(
-            "Run this from inside the esphome-projects repository"
-        ) from error
-    return Path(result.stdout.strip())
 
 
 def load_secrets(path: Path | None) -> dict[str, str]:
