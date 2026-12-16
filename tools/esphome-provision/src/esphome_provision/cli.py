@@ -234,10 +234,10 @@ def cmd_install(args: argparse.Namespace) -> None:
         port = wait_for_port(port, pre.chip.mac, 40)
         host = improv_host(port, ssid, password, args.host)
         print(f"The device is on Wi-Fi at {host}")
+        credentials = ha.resolve_credentials(args.api_key, None)
     except BaseException:
         fail_hint(args, profile, host, flashed)
         raise
-    credentials = ha.resolve_credentials(args.api_key, None)
     provision_and_finish(
         args, profile, context, firmware, credentials, pre.chip.mac, host, restore
     )
