@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from esphome_provision.profiles.zeromouse.names import entity_names
 from esphome_provision.profiles.zeromouse.nvs import identity_from_image, parse_nvs
 from esphome_provision.profiles.zeromouse.settings import STOCK_SETTINGS, stock_settings
 
+DUMPS_ENV = "ZM_DUMPS_DIR"
 NAMESPACES = {"iot", "system", "prox", "camera", "rfid"}
 NVS_DUMPS = [
     "scratch/2026-10-15-esp32s3/nvs.bin",
@@ -37,6 +39,31 @@ EFUSE_DUMPS = [
 ]
 NAMES = [*SAFETY_FUSES["esp32s3"].names, USER_DATA]
 PROFILE = all_profiles()["zeromouse"]
+
+
+def zeromouse_env_file(env: str) -> Path:
+    value = os.environ.get(env)
+    if not value or not Path(value).is_file():
+        pytest.skip(f"{env} is not set")
+    return Path(value)
+
+
+@pytest.fixture
+def zeromouse_dumps() -> Path:
+    value = os.environ.get(DUMPS_ENV)
+    if not value or not Path(value).is_dir():
+        pytest.skip(f"{DUMPS_ENV} is not set")
+    return Path(value)
+
+
+@pytest.fixture
+def zeromouse_firmware_v1() -> Path:
+    return zeromouse_env_file("ZM_FIRMWARE_V1")
+
+
+@pytest.fixture
+def zeromouse_firmware_v2() -> Path:
+    return zeromouse_env_file("ZM_FIRMWARE_V2")
 
 
 def chip_info(label: str, size_mib: int) -> ChipInfo:
@@ -55,8 +82,8 @@ def args(**values: object) -> argparse.Namespace:
 
 
 @pytest.mark.parametrize(("efuses", "board"), EFUSE_DUMPS)
-def test_efuse_text_parser(dumps: Path, efuses: str, board: int) -> None:
-    values = parse_summary_text((dumps / efuses).read_text(), NAMES)
+def test_efuse_text_parser(zeromouse_dumps: Path, efuses: str, board: int) -> None:
+    values = parse_summary_text((zeromouse_dumps / efuses).read_text(), NAMES)
     info = safety_info(values, SAFETY_FUSES["esp32s3"])
     assert info.flash_encryption == "Disable"
     assert not info.secure_boot
@@ -72,8 +99,8 @@ def test_board_id_errors() -> None:
 
 
 @pytest.mark.parametrize("flash", FLASH_DUMPS)
-def test_flash_image_has_stock_identity(dumps: Path, flash: str) -> None:
-    image = (dumps / flash).read_bytes()
+def test_flash_image_has_stock_identity(zeromouse_dumps: Path, flash: str) -> None:
+    image = (zeromouse_dumps / flash).read_bytes()
     _, offset, partition = identity_from_image(image)
     assert offset == 0xC000
     assert (partition.offset, partition.size) == (0xD000, 0x6000)
@@ -81,7 +108,7 @@ def test_flash_image_has_stock_identity(dumps: Path, flash: str) -> None:
 
 
 @pytest.mark.parametrize("nvs", NVS_DUMPS)
-def test_nvs_matches_idf_tool(dumps: Path, nvs: str) -> None:
+def test_nvs_matches_idf_tool(zeromouse_dumps: Path, nvs: str) -> None:
     tool_dir = (
         Path.home()
         / ".cache/esphome/idf/frameworks/5.5.5/components/nvs_flash/nvs_partition_tool"
@@ -96,7 +123,7 @@ def test_nvs_matches_idf_tool(dumps: Path, nvs: str) -> None:
             "json",
             "-d",
             "minimal",
-            str(dumps / nvs),
+            str(zeromouse_dumps / nvs),
         ],
         cwd=tool_dir,
         capture_output=True,
@@ -111,7 +138,7 @@ def test_nvs_matches_idf_tool(dumps: Path, nvs: str) -> None:
             )
     mine = {
         k: v.rstrip("\x00") if isinstance(v, str) else v
-        for k, v in parse_nvs((dumps / nvs).read_bytes()).items()
+        for k, v in parse_nvs((zeromouse_dumps / nvs).read_bytes()).items()
         if k[0] in NAMESPACES
     }
     assert reference
@@ -119,9 +146,12 @@ def test_nvs_matches_idf_tool(dumps: Path, nvs: str) -> None:
 
 
 def test_board_markers_on_both_firmware_images(
-    firmware_v1: Path, firmware_v2: Path
+    zeromouse_firmware_v1: Path, zeromouse_firmware_v2: Path
 ) -> None:
-    for path, board, other in ((firmware_v1, "v1", "v2"), (firmware_v2, "v2", "v1")):
+    for path, board, other in (
+        (zeromouse_firmware_v1, "v1", "v2"),
+        (zeromouse_firmware_v2, "v2", "v1"),
+    ):
         firmware = read_firmware(path)
         check_target(firmware, chip("ESP32-S3"), 16 * MIB)
         assert app_name(firmware)
@@ -168,8 +198,8 @@ def test_entity_names_exist_in_both_languages() -> None:
         assert len(entity_names(key)) == 2
 
 
-def test_stock_settings_cover_the_entities(dumps: Path) -> None:
-    image = (dumps / FLASH_DUMPS[1]).read_bytes()
+def test_stock_settings_cover_the_entities(zeromouse_dumps: Path) -> None:
+    image = (zeromouse_dumps / FLASH_DUMPS[1]).read_bytes()
     _, _, partition = identity_from_image(image)
     content = parse_nvs(image[partition.offset : partition.offset + partition.size])
     settings = stock_settings(content, skip=set())
