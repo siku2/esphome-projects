@@ -9,18 +9,44 @@ from esphome_provision.common import ProvisionError
 
 EfuseValue = bool | str
 
-_SAFETY_NAMES_S3_C6 = [
-    "SPI_BOOT_CRYPT_CNT",
-    "SECURE_BOOT_EN",
-    "DIS_DOWNLOAD_MODE",
-    "ENABLE_SECURITY_DOWNLOAD",
-]
-SAFETY_NAMES = {
-    "esp32s3": _SAFETY_NAMES_S3_C6,
-    "esp32c6": _SAFETY_NAMES_S3_C6,
-}
 HEX_BYTES = re.compile(r"(?:[0-9a-fA-F]{2} ){31}[0-9a-fA-F]{2}")
 ACCESS = r"(?:R/W|R/-|-/W|-/-)"
+
+
+@dataclass(frozen=True)
+class SafetyFuses:
+    """The eFuse names of one chip family that decide whether it is safe to reflash."""
+
+    flash_encryption: str
+    secure_boot: tuple[str, ...]
+    download_mode_disabled: str
+    security_download: str | None = None
+
+    @property
+    def names(self) -> list[str]:
+        optional = [self.security_download] if self.security_download else []
+        return [
+            self.flash_encryption,
+            *self.secure_boot,
+            self.download_mode_disabled,
+            *optional,
+        ]
+
+
+ESP32S3_FUSES = SafetyFuses(
+    "SPI_BOOT_CRYPT_CNT",
+    ("SECURE_BOOT_EN",),
+    "DIS_DOWNLOAD_MODE",
+    "ENABLE_SECURITY_DOWNLOAD",
+)
+SAFETY_FUSES = {
+    "esp32": SafetyFuses(
+        "FLASH_CRYPT_CNT", ("ABS_DONE_0", "ABS_DONE_1"), "UART_DOWNLOAD_DIS"
+    ),
+    "esp32s3": ESP32S3_FUSES,
+    "esp32c6": ESP32S3_FUSES,
+}
+FLASH_ENCRYPTION_OFF = ("Disable", "0")
 
 
 @dataclass(frozen=True)
@@ -31,18 +57,20 @@ class SafetyInfo:
     security_download: bool
 
 
-def safety_names(chip: str, label: str) -> list[str]:
-    if chip not in SAFETY_NAMES:
+def safety_fuses(chip: str, label: str) -> SafetyFuses:
+    if chip not in SAFETY_FUSES:
         raise ProvisionError(
             f"The eFuse safety check is not implemented for the {label}, "
             + "so this tool refuses to flash it"
         )
-    return SAFETY_NAMES[chip]
+    return SAFETY_FUSES[chip]
 
 
 def _normalize(name: str, raw: object) -> EfuseValue:
     if isinstance(raw, bool):
         return raw
+    if isinstance(raw, int):
+        return str(raw)
     if isinstance(raw, str):
         return raw == "True" if raw in ("True", "False") else raw.strip()
     raise ProvisionError(f"Cannot read the eFuse {name}, got an unexpected value")
@@ -55,18 +83,20 @@ def _flag(values: dict[str, EfuseValue], name: str) -> bool:
     return value
 
 
-def safety_info(values: dict[str, EfuseValue], names: Sequence[str]) -> SafetyInfo:
-    missing = [name for name in names if name not in values]
+def safety_info(values: dict[str, EfuseValue], fuses: SafetyFuses) -> SafetyInfo:
+    missing = [name for name in fuses.names if name not in values]
     if missing:
         raise ProvisionError("The eFuse output has no " + ", ".join(missing))
-    crypt = values["SPI_BOOT_CRYPT_CNT"]
+    crypt = values[fuses.flash_encryption]
     if not isinstance(crypt, str):
-        raise ProvisionError("Cannot read the eFuse SPI_BOOT_CRYPT_CNT")
+        raise ProvisionError(f"Cannot read the eFuse {fuses.flash_encryption}")
     return SafetyInfo(
         flash_encryption=crypt,
-        secure_boot=_flag(values, "SECURE_BOOT_EN"),
-        download_mode_disabled=_flag(values, "DIS_DOWNLOAD_MODE"),
-        security_download=_flag(values, "ENABLE_SECURITY_DOWNLOAD"),
+        secure_boot=any(_flag(values, name) for name in fuses.secure_boot),
+        download_mode_disabled=_flag(values, fuses.download_mode_disabled),
+        security_download=(
+            _flag(values, fuses.security_download) if fuses.security_download else False
+        ),
     )
 
 
@@ -117,7 +147,7 @@ def parse_summary_json(text: str, names: Sequence[str]) -> dict[str, EfuseValue]
 
 
 def check_safe_to_flash(info: SafetyInfo) -> None:
-    if info.flash_encryption != "Disable":
+    if info.flash_encryption not in FLASH_ENCRYPTION_OFF:
         raise ProvisionError(
             "Flash encryption is enabled. This tool only supports plain flash."
         )
