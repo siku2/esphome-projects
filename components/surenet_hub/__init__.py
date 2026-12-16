@@ -299,6 +299,7 @@ def _zephyr_radio_options() -> None:
     zephyr_add_prj_conf("SPI", True)
     zephyr_add_prj_conf("GPIO", True)
     zephyr_add_prj_conf("ENTROPY_GENERATOR", True)
+    zephyr_add_prj_conf("CSPRNG_NEEDED", True)
 
 
 async def to_code(config: ConfigType) -> None:

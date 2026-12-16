@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include <array>
 #include <memory>
@@ -13,7 +13,9 @@
 #include "esphome/components/task_util/task_util.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"
+#ifdef USE_ESP32
 #include "esphome/components/wifi/wifi_component.h"
+#endif
 #include "esphome/core/component.h"
 #include "hub_entities.h"
 #include "hub_messages.h"
@@ -21,15 +23,24 @@
 
 namespace esphome::surenet_hub {
 
-/// The radio only runs while Wi-Fi is connected. Wi-Fi cannot scan or associate while 802.15.4 listens.
-class SurenetHub : public Component, public wifi::WiFiConnectStateListener {
+#ifdef USE_ESP32
+using NetworkListener = wifi::WiFiConnectStateListener;
+#else
+struct NetworkListener {};
+#endif
+
+/// On the ESP32 the radio only runs while Wi-Fi is connected. Wi-Fi cannot scan or associate while 802.15.4 listens.
+/// Other targets start the radio at setup.
+class SurenetHub : public Component, public NetworkListener {
  public:
   SurenetHub();
 
   void setup() override;
   void loop() override;
   void dump_config() override;
+#ifdef USE_ESP32
   void on_wifi_connect_state(StringRef ssid, std::span<const uint8_t, 6> bssid) override;
+#endif
   void on_shutdown() override;
 
   void set_time(time::RealTimeClock *time) { this->time_ = time; }

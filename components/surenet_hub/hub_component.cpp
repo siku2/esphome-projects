@@ -1,4 +1,4 @@
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include "hub_component.h"
 
@@ -84,11 +84,21 @@ void SurenetHub::setup() {
     this->mark_failed();
     return;
   }
+#ifdef USE_ESP32
   wifi::global_wifi_component->add_connect_state_listener(this);
+#endif
   this->time_->add_on_time_sync_callback([this]() { this->on_time_sync_(); });
   if (this->time_->now().is_valid())
     this->on_time_sync_();
+#ifdef USE_ESP32
   ESP_LOGI(TAG, "Provisioned, the radio starts on channel %u once Wi-Fi is connected", this->channel_);
+#else
+  TaskItem radio;
+  radio.kind = ItemKind::RADIO;
+  radio.value = 1;
+  this->post_(radio);
+  ESP_LOGI(TAG, "Provisioned, the radio starts on channel %u", this->channel_);
+#endif
 }
 
 void SurenetHub::loop() {
@@ -115,6 +125,7 @@ void SurenetHub::dump_config() {
 void SurenetHub::on_shutdown() {
   if (this->counter_dirty_ && store_counter(this->counter_))
     this->counter_dirty_ = false;
+#ifdef USE_ESP32
   // A soft reset with 802.15.4 still on leaves Wi-Fi unable to scan until the next power cycle.
   if (this->task_ != nullptr && this->task_->radio().running()) {
     TaskItem item;
@@ -123,6 +134,7 @@ void SurenetHub::on_shutdown() {
     for (int i = 0; i < 20 && this->task_->radio().running(); i++)
       delay(5);
   }
+#endif
 }
 
 bool SurenetHub::provision(const std::string &hub_eui, int32_t pan_id, const std::string &key_mask,
@@ -167,12 +179,14 @@ void SurenetHub::restart_() {
   this->set_timeout(RESTART_DELAY_MS, []() { App.safe_reboot(); });
 }
 
+#ifdef USE_ESP32
 void SurenetHub::on_wifi_connect_state(StringRef ssid, std::span<const uint8_t, 6> bssid) {
   TaskItem item;
   item.kind = ItemKind::RADIO;
   item.value = ssid.empty() ? 0 : 1;
   this->post_(item);
 }
+#endif
 
 bool SurenetHub::post_(const TaskItem &item) {
   if (this->task_ == nullptr)
