@@ -1,10 +1,6 @@
 #pragma once
 
-#ifdef USE_ESP32
-
-#include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
-#include <freertos/task.h>
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include <cstdint>
 #include <vector>
@@ -13,6 +9,7 @@
 #include "flap.h"
 #include "hub_messages.h"
 #include "hub_radio.h"
+#include "hub_rtos.h"
 #include "surenet_link.h"
 
 namespace esphome::surenet_hub {
@@ -61,7 +58,7 @@ class HubTask : public surenet::Transmit,
  protected:
   static void task_entry_(void *arg);
   void run_();
-  TickType_t wait_ticks_();
+  int64_t wait_ms_();
   void handle_(const TaskItem &item);
   void run_flap_command_(const TaskItem &item);
   void run_due_work_();
@@ -71,7 +68,7 @@ class HubTask : public surenet::Transmit,
 
   HubSettings settings_;
   task_util::LoopInbox<Event> &events_;
-  QueueHandle_t queue_{nullptr};
+  TaskQueue queue_;
   Radio radio_;
   surenet::Hub hub_;
   surenet::Flap flap_;

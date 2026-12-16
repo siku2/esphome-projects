@@ -1,9 +1,6 @@
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include "hub_task.h"
-
-#include <esp_random.h>
-#include <esp_timer.h>
 
 #include <algorithm>
 #include <ctime>
@@ -14,15 +11,11 @@ namespace esphome::surenet_hub {
 
 static const char *const TAG = "surenet_hub";
 
-static constexpr size_t QUEUE_LENGTH = 48;
-static constexpr uint32_t STACK_SIZE = 8192;
-static constexpr UBaseType_t PRIORITY = 12;
 static constexpr int64_t MIN_VALID_TIME = 1735689600;  // 2025-01-01
 static constexpr uint8_t AWAKE_NEEDS_KEY = 3;
 
 static int64_t unix_now() { return static_cast<int64_t>(::time(nullptr)); }
 static bool time_valid() { return unix_now() >= MIN_VALID_TIME; }
-static uint64_t monotonic_us() { return static_cast<uint64_t>(esp_timer_get_time()); }
 
 HubTask::HubTask(const HubSettings &settings, task_util::LoopInbox<Event> &events)
     : settings_(settings),
@@ -41,26 +34,25 @@ HubTask::HubTask(const HubSettings &settings, task_util::LoopInbox<Event> &event
 }
 
 bool HubTask::start() {
-  this->queue_ = xQueueCreate(QUEUE_LENGTH, sizeof(TaskItem));
-  if (this->queue_ == nullptr)
+  if (!this->queue_.init())
     return false;
-  return xTaskCreate(&HubTask::task_entry_, "surenet_hub", STACK_SIZE, this, PRIORITY, nullptr) == pdPASS;
+  return start_thread(&HubTask::task_entry_, this);
 }
 
-bool HubTask::post(const TaskItem &item) { return xQueueSend(this->queue_, &item, 0) == pdTRUE; }
+bool HubTask::post(const TaskItem &item) { return this->queue_.send(item); }
 
 void HubTask::task_entry_(void *arg) { static_cast<HubTask *>(arg)->run_(); }
 
 void HubTask::run_() {
   TaskItem item;
   while (true) {
-    if (xQueueReceive(this->queue_, &item, this->wait_ticks_()) == pdTRUE)
+    if (this->queue_.receive(item, this->wait_ms_()))
       this->handle_(item);
     this->run_due_work_();
   }
 }
 
-TickType_t HubTask::wait_ticks_() {
+int64_t HubTask::wait_ms_() {
   int64_t wait_ms = -1;
   const uint64_t deadline = this->hub_.next_deadline();
   if (deadline != UINT64_MAX) {
@@ -73,8 +65,8 @@ TickType_t HubTask::wait_ticks_() {
     wait_ms = wait_ms < 0 ? flap_ms : std::min(wait_ms, flap_ms);
   }
   if (wait_ms < 0)
-    return portMAX_DELAY;
-  return pdMS_TO_TICKS(std::max<int64_t>(wait_ms, 1));
+    return -1;
+  return std::max<int64_t>(wait_ms, 1);
 }
 
 void HubTask::run_due_work_() {
@@ -116,7 +108,7 @@ void HubTask::handle_(const TaskItem &item) {
       if (item.value == 0) {
         this->radio_.stop();
         ESP_LOGI(TAG, "Radio off");
-      } else if (this->radio_.start(this->queue_, this->settings_.hub.eui, this->settings_.hub.pan_id,
+      } else if (this->radio_.start(this->queue_.handle(), this->settings_.hub.eui, this->settings_.hub.pan_id,
                                     this->settings_.channel)) {
         ESP_LOGI(TAG, "Radio on, channel %u", this->settings_.channel);
       } else {
@@ -182,7 +174,10 @@ void HubTask::post_event_(Event &&event) {
 
 void HubTask::transmit(const uint8_t *psdu, size_t len) { this->radio_.transmit(psdu, len); }
 
-void HubTask::random_key(surenet::Key16 &out) { esp_fill_random(out.data(), out.size()); }
+void HubTask::random_key(surenet::Key16 &out) {
+  if (!fill_random(out.data(), out.size()))
+    ESP_LOGE(TAG, "No entropy for a key");
+}
 
 bool HubTask::on_app_message(const surenet::Eui64 &device, uint16_t cmd, const uint8_t *body, size_t len) {
   if (device != this->settings_.flap_eui)
