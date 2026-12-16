@@ -1,5 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 from esphome.components import (
     binary_sensor,
     button,
@@ -36,6 +37,7 @@ from esphome.const import (
     STATE_CLASS_MEASUREMENT,
     UNIT_VOLT,
 )
+from esphome.core import CORE
 from esphome.core.config import Device
 from esphome.types import ConfigType
 
@@ -52,7 +54,10 @@ AUTO_LOAD = [
     "text",
     "text_sensor",
 ]
-DEPENDENCIES = ["esp32", "time", "wifi"]
+DEPENDENCIES = ["time"]
+
+# Guess: the name that the i.MX RT platform component registers as target platform.
+PLATFORM_IMXRT = "imxrt"
 
 CONF_LOCK_MODE_OPTIONS = "lock_mode_options"
 CONF_PROFILE_OPTIONS = "profile_options"
@@ -97,6 +102,20 @@ FastPollingSwitch = surenet_hub_ns.class_("FastPollingSwitch", switch.Switch)
 CurfewTime = surenet_hub_ns.class_("CurfewTime", datetime.TimeEntity)
 
 CHIP_PATTERN = "^([0-9]{1,4}[.][0-9]{12})?$"
+
+
+def _supported_target(config: ConfigType) -> ConfigType:
+    if CORE.is_esp32:
+        return only_on_variant(supported=[VARIANT_ESP32C5, VARIANT_ESP32C6])(config)
+    if CORE.target_platform == PLATFORM_IMXRT:
+        return config
+    raise cv.Invalid(f"This component does not run on {CORE.target_platform}")
+
+
+def _final_validate(config: ConfigType) -> ConfigType:
+    if CORE.is_esp32 and "wifi" not in fv.full_config.get():
+        raise cv.Invalid("The ESP32 build needs the wifi component")
+    return config
 
 
 def _curfew_times(config: ConfigType) -> ConfigType:
@@ -213,8 +232,10 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _curfew_times,
-    only_on_variant(supported=[VARIANT_ESP32C5, VARIANT_ESP32C6]),
+    _supported_target,
 )
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 def _set_device(conf: ConfigType, device_id) -> None:
@@ -271,8 +292,16 @@ async def _new_pet(
     return pet
 
 
+def _zephyr_radio_options() -> None:
+    from esphome.components.zephyr import zephyr_add_prj_conf
+
+    # The radio node (SPI, reset, sleep and interrupt pins) comes from the board devicetree.
+    zephyr_add_prj_conf("SPI", True)
+    zephyr_add_prj_conf("GPIO", True)
+    zephyr_add_prj_conf("ENTROPY_GENERATOR", True)
+
+
 async def to_code(config: ConfigType) -> None:
-    wifi.request_wifi_connect_state_listener()
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
@@ -282,9 +311,13 @@ async def to_code(config: ConfigType) -> None:
     for index, option in enumerate(lock_options):
         cg.add(var.set_lock_mode_option(index, option))
 
-    for name in ("ieee802154", "esp_hal_ieee802154", "esp_phy", "esp_coex"):
-        include_builtin_idf_component(name)
-    add_idf_sdkconfig_option("CONFIG_IEEE802154_ENABLED", True)
+    if CORE.is_esp32:
+        wifi.request_wifi_connect_state_listener()
+        for name in ("ieee802154", "esp_hal_ieee802154", "esp_phy", "esp_coex"):
+            include_builtin_idf_component(name)
+        add_idf_sdkconfig_option("CONFIG_IEEE802154_ENABLED", True)
+    else:
+        _zephyr_radio_options()
 
     if conf := config.get(CONF_PROVISIONED):
         cg.add(var.set_provisioned_sensor(await binary_sensor.new_binary_sensor(conf)))
