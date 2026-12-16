@@ -1,0 +1,25 @@
+DOMAIN = "imxrt"
+
+CONF_BOARD_ROOT = "board_root"
+CONF_ZEPHYR_BASE = "zephyr_base"
+CONF_MODULES = "modules"
+CONF_TOOLCHAIN_PATH = "toolchain_path"
+CONF_CONFIRM_AFTER = "confirm_after"
+CONF_REVERT_AFTER = "revert_after"
+CONF_WATCHDOG_TIMEOUT = "watchdog_timeout"
+
+VARIANTS = ("mimxrt1021",)
+
+ENV_BOARD_ROOT = "ESPHOME_IMXRT_BOARD_ROOT"
+ENV_ZEPHYR_BASE = "ZEPHYR_BASE"
+ENV_BUILD_PYTHONPATH = "ESPHOME_IMXRT_BUILD_PYTHONPATH"
+ENV_MODULES = "ZEPHYR_MODULES"
+ENV_TOOLCHAIN_PATH = "GNUARMEMB_TOOLCHAIN_PATH"
+
+# Slot layout of the board devicetree. Swap using offset keeps the image one
+# sector in and gives the trailer one sector.
+FLASH_SECTOR_SIZE = 0x1000
+SLOT_SIZE = 0x1E8000
+MAX_IMAGE_SIZE = SLOT_SIZE - 2 * FLASH_SECTOR_SIZE
+HEADER_SIZE = 0x400
+SMP_UDP_PORT = 1337
