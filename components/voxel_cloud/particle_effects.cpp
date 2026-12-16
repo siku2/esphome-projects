@@ -26,9 +26,7 @@ static float gauss() {
 
 static Vec3 gauss3(float sigma) { return {gauss() * sigma, gauss() * sigma, gauss() * sigma}; }
 
-static Color scaled(Color c, float level) {
-  return c * static_cast<uint8_t>(std::clamp(level, 0.0f, 1.0f) * 255);
-}
+static Color scaled(Color c, float level) { return c * static_cast<uint8_t>(std::clamp(level, 0.0f, 1.0f) * 255); }
 
 void LedGrid::build(const VoxelCloud &cloud, float cell) {
   this->cloud_ = &cloud;
@@ -269,9 +267,12 @@ void FireworksEffect::step(light::AddressableLight &it, float dt) {
   this->sparks_.erase(alive, this->sparks_.end());
 }
 
-static constexpr uint32_t BOLT_STEPS = 64;
-static constexpr uint32_t BRANCH_STEPS = 3;
-static constexpr float BRANCH_CHANCE = 0.3f;
+static constexpr float BOLT_REACH = 0.12f;
+static constexpr float BOLT_SAMPLE = 0.03f;
+static constexpr float BOLT_JITTER = 0.1f;
+static constexpr float BOLT_PULL = 0.2f;
+static constexpr uint32_t BRANCH_SEGMENTS = 4;
+static constexpr float BRANCH_CHANCE = 0.35f;
 static const Color BOLT_COLOR(190, 200, 255);
 
 struct Flash {
@@ -288,27 +289,29 @@ void LightningEffect::reset() {
   this->next_strike_ = 1;
 }
 
-void LightningEffect::path_(uint16_t start, uint32_t steps) {
-  std::vector<uint16_t> candidates;
-  uint16_t cur = start;
-  for (uint32_t n = 0; n < steps; n++) {
-    const Vec3 p = this->parent_->position(cur);
-    candidates.clear();
-    for (uint16_t i = 0; i < this->parent_->size(); i++) {
-      if (!this->parent_->has_position(i)) {
-        continue;
-      }
-      const Vec3 q = this->parent_->position(i);
-      const float dz = q.z - p.z;
-      if (dz < -0.08f && dz > -0.35f && std::hypot(q.x - p.x, q.y - p.y) < 0.35f) {
-        candidates.push_back(i);
-      }
+void LightningEffect::trace_(const Vec3 &from, const Vec3 &to) {
+  const Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z};
+  const int n = std::max(1, static_cast<int>(std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) / BOLT_SAMPLE));
+  for (int k = 1; k <= n; k++) {
+    const int32_t led = this->grid_.nearest(from + d * (static_cast<float>(k) / n), BOLT_REACH);
+    if (led >= 0 && std::find(this->bolt_.begin(), this->bolt_.end(), led) == this->bolt_.end()) {
+      this->bolt_.push_back(led);
     }
-    if (candidates.empty()) {
-      return;
+  }
+}
+
+void LightningEffect::path_(Vec3 p, uint32_t segments, float drift_x, float drift_y) {
+  const Vec3 lo = this->parent_->min(), hi = this->parent_->max();
+  const float cx = (lo.x + hi.x) / 2, cy = (lo.y + hi.y) / 2;
+  for (uint32_t n = 0; n < segments && p.z > lo.z; n++) {
+    const Vec3 next{p.x + drift_x + BOLT_PULL * (cx - p.x) + gauss() * BOLT_JITTER,
+                    p.y + drift_y + BOLT_PULL * (cy - p.y) + gauss() * BOLT_JITTER, p.z - uniform(0.06f, 0.18f)};
+    this->trace_(p, next);
+    if (segments > BRANCH_SEGMENTS && random_float() < BRANCH_CHANCE) {
+      const float a = uniform(0, 2 * static_cast<float>(M_PI));
+      this->branches_.push_back({next, std::cos(a) * 0.1f, std::sin(a) * 0.1f});
     }
-    cur = candidates[random_uint32() % candidates.size()];
-    this->bolt_.push_back(cur);
+    p = next;
   }
 }
 
@@ -320,15 +323,12 @@ void LightningEffect::step(light::AddressableLight &it, float dt) {
     this->age_ = 0;
     this->bolt_.clear();
     const Vec3 lo = this->parent_->min(), hi = this->parent_->max();
-    const int32_t start = this->random_led(hi.z - 0.25f * (hi.z - lo.z));
+    const int32_t start = this->random_led(hi.z - 0.15f * (hi.z - lo.z));
     if (start >= 0) {
-      this->bolt_.push_back(start);
-      this->path_(start, BOLT_STEPS);
-      const size_t main = this->bolt_.size();
-      for (size_t k = 1; k + 1 < main; k++) {
-        if (random_float() < BRANCH_CHANCE) {
-          this->path_(this->bolt_[k], BRANCH_STEPS);
-        }
+      this->branches_.clear();
+      this->path_(this->parent_->position(start), UINT32_MAX, 0, 0);
+      for (const auto &b : this->branches_) {
+        this->path_(b.p, BRANCH_SEGMENTS, b.drift_x, b.drift_y);
       }
     }
   }

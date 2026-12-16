@@ -107,10 +107,19 @@ class LightningEffect : public ParticleEffect {
  protected:
   void reset() override;
   void step(light::AddressableLight &it, float dt) override;
-  /// Appends a random downward path from `start` with at most `steps` steps, without `start` itself.
-  void path_(uint16_t start, uint32_t steps);
+  struct Branch {
+    Vec3 p;
+    float drift_x;
+    float drift_y;
+  };
+
+  /// Adds the LEDs nearest to the line from `from` to `to`.
+  void trace_(const Vec3 &from, const Vec3 &to);
+  /// Adds a jagged path that runs down from `p` until it leaves the volume or has `segments` segments.
+  void path_(Vec3 p, uint32_t segments, float drift_x, float drift_y);
 
   std::vector<uint16_t> bolt_;
+  std::vector<Branch> branches_;
   float age_{10};
   float next_strike_{0};
 };
