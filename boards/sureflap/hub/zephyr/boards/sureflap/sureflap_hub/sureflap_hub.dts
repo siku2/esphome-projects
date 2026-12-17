@@ -4,10 +4,18 @@
 #include "sureflap_hub-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/memory-controller/nxp,flexram.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {
 	model = "SureFlap Hub";
 	compatible = "nxp,mimxrt1021";
+
+	peripherals: memory@40000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x40000000 DT_SIZE_M(4)>;
+		zephyr,memory-region = "PERIPHERALS";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_IO)>;
+	};
 
 	aliases {
 		sw0 = &user_button;
@@ -55,10 +63,12 @@
 };
 
 &itcm {
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_FLASH)>;
 	reg = <0x00000000 DT_SIZE_K(32)>;
 };
 
 &dtcm {
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
 	reg = <0x20000000 DT_SIZE_K(32)>;
 };
 
