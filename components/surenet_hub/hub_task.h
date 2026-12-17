@@ -62,6 +62,7 @@ class HubTask : public surenet::Transmit,
   void handle_(const TaskItem &item);
   void run_flap_command_(const TaskItem &item);
   void run_due_work_();
+  void start_radio_();
   void request_connected_();
   void send_connected_();
   void post_event_(Event &&event);
@@ -74,9 +75,11 @@ class HubTask : public surenet::Transmit,
   surenet::Flap flap_;
   std::vector<TaskItem> deferred_;
   uint64_t last_now_us_{0};
+  uint64_t radio_retry_at_us_{0};
   uint16_t reported_counter_{0};
   bool seen_since_boot_{false};
   bool connect_pending_{false};
+  bool radio_wanted_{false};
 };
 
 }  // namespace esphome::surenet_hub

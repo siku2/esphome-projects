@@ -13,6 +13,7 @@ static const char *const TAG = "surenet_hub";
 
 static constexpr int64_t MIN_VALID_TIME = 1735689600;  // 2025-01-01
 static constexpr uint8_t AWAKE_NEEDS_KEY = 3;
+static constexpr uint64_t RADIO_RETRY_US = 5000000;
 
 static int64_t unix_now() { return static_cast<int64_t>(::time(nullptr)); }
 static bool time_valid() { return unix_now() >= MIN_VALID_TIME; }
@@ -64,12 +65,19 @@ int64_t HubTask::wait_ms_() {
     const int64_t flap_ms = std::max<int64_t>(*flap_deadline - unix_now(), 0) * 1000;
     wait_ms = wait_ms < 0 ? flap_ms : std::min(wait_ms, flap_ms);
   }
+  if (this->radio_wanted_ && !this->radio_.running()) {
+    const uint64_t now = monotonic_us();
+    const int64_t retry_ms = this->radio_retry_at_us_ > now ? (this->radio_retry_at_us_ - now + 999) / 1000 : 0;
+    wait_ms = wait_ms < 0 ? retry_ms : std::min(wait_ms, retry_ms);
+  }
   if (wait_ms < 0)
     return -1;
   return std::max<int64_t>(wait_ms, 1);
 }
 
 void HubTask::run_due_work_() {
+  if (this->radio_wanted_ && !this->radio_.running() && monotonic_us() >= this->radio_retry_at_us_)
+    this->start_radio_();
   const uint64_t now = std::max(monotonic_us(), this->last_now_us_);
   if (now >= this->hub_.next_deadline()) {
     this->last_now_us_ = now;
@@ -105,14 +113,12 @@ void HubTask::handle_(const TaskItem &item) {
       this->hub_.unpair_device(this->settings_.flap_eui, this->last_now_us_);
       break;
     case ItemKind::RADIO:
-      if (item.value == 0) {
+      this->radio_wanted_ = item.value != 0;
+      if (!this->radio_wanted_) {
         this->radio_.stop();
         ESP_LOGI(TAG, "Radio off");
-      } else if (this->radio_.start(this->queue_.handle(), this->settings_.hub.eui, this->settings_.hub.pan_id,
-                                    this->settings_.channel)) {
-        ESP_LOGI(TAG, "Radio on, channel %u", this->settings_.channel);
       } else {
-        ESP_LOGE(TAG, "Radio start failed");
+        this->start_radio_();
       }
       break;
     case ItemKind::TIME_VALID: {
@@ -131,6 +137,16 @@ void HubTask::handle_(const TaskItem &item) {
         this->deferred_.push_back(item);
       break;
   }
+}
+
+void HubTask::start_radio_() {
+  if (this->radio_.start(this->queue_.handle(), this->settings_.hub.eui, this->settings_.hub.pan_id,
+                         this->settings_.channel)) {
+    ESP_LOGI(TAG, "Radio on, channel %u", this->settings_.channel);
+    return;
+  }
+  ESP_LOGE(TAG, "Radio start failed, retrying in %u s", static_cast<unsigned>(RADIO_RETRY_US / 1000000));
+  this->radio_retry_at_us_ = monotonic_us() + RADIO_RETRY_US;
 }
 
 void HubTask::run_flap_command_(const TaskItem &item) {
