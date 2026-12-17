@@ -1,10 +1,12 @@
 #include "ota_component.h"
 #ifdef USE_IMXRT
+#include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/mgmt/mcumgr/grp/img_mgmt/img_mgmt_callbacks.h>
+#include <zephyr/mgmt/mcumgr/mgmt/mgmt_defines.h>
 
 // The mcumgr headers leave these two types incomplete for applications.
 // NOLINTBEGIN(readability-identifier-naming,google-runtime-int)
@@ -44,12 +46,32 @@ static enum mgmt_cb_return mcumgr_img_mgmt_cb(uint32_t event, enum mgmt_cb_retur
   return MGMT_CB_OK;
 }
 
+// Reset through ESPHome so the shutdown hooks save the preferences. Otherwise the safe mode
+// boot counter is never cleared and a few quick updates in a row start safe mode.
+static enum mgmt_cb_return mcumgr_os_reset_cb(uint32_t event, enum mgmt_cb_return prev_status, int32_t *rc,
+                                              uint16_t *group, bool *abort_more, void *data, size_t data_size) {
+  global_ota_component->reset_requested();
+  *rc = MGMT_ERR_EOK;
+  return MGMT_CB_ERROR_RC;
+}
+
 McumgrOTAComponent::McumgrOTAComponent() { global_ota_component = this; }
+
+void McumgrOTAComponent::reset_requested() {
+  this->defer([this]() {
+    ESP_LOGI(TAG, "Reset requested over mcumgr");
+    // Leave time for the reply to go out
+    this->set_timeout(RESET_DELAY_MS, []() { App.safe_reboot(); });
+  });
+}
 
 void McumgrOTAComponent::setup() {
   this->img_mgmt_callback_.callback = mcumgr_img_mgmt_cb;
   this->img_mgmt_callback_.event_id = MGMT_EVT_OP_IMG_MGMT_ALL;
   mgmt_callback_register(&this->img_mgmt_callback_);
+  this->os_reset_callback_.callback = mcumgr_os_reset_cb;
+  this->os_reset_callback_.event_id = MGMT_EVT_OP_OS_MGMT_RESET;
+  mgmt_callback_register(&this->os_reset_callback_);
 }
 
 void McumgrOTAComponent::dump_config() {

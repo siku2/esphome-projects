@@ -44,6 +44,7 @@ async def to_code(config: ConfigType) -> None:
         "MCUMGR_GRP_IMG",
         "MCUMGR_GRP_OS",
         "MCUMGR_GRP_OS_MCUMGR_PARAMS",
+        "MCUMGR_GRP_OS_RESET_HOOK",
         "MCUMGR_MGMT_NOTIFICATION_HOOKS",
         "MCUMGR_GRP_IMG_STATUS_HOOKS",
         "MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK",
