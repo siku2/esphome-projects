@@ -155,10 +155,15 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("SYS_CLOCK_TICKS_PER_SEC", 1000)
     zephyr_add_prj_conf("MCUBOOT_IMGTOOL_SIGN_VERSION", framework.image_version())
     zephyr_add_prj_conf("HEAP_MEM_POOL_SIZE", 16384, required=False)
+    # ESPHome runs on the main thread. The Zephyr default of 2 KB overflows with the API.
+    zephyr_add_prj_conf("MAIN_STACK_SIZE", 8192)
 
     # ESPHome keeps IP addresses as in6_addr on Zephyr, so IPv6 stays on in the stack
     for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
         zephyr_add_prj_conf(option, True)
+    # DHCP, DNS, mDNS and mcumgr hold contexts too. Each API client needs one more.
+    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 12)
+    zephyr_add_prj_conf("NET_MAX_CONN", 8)
     zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
     zephyr_add_prj_conf("NET_PKT_TX_COUNT", 16)
     zephyr_add_prj_conf("NET_BUF_RX_COUNT", 32)
