@@ -17,6 +17,8 @@ static const char *const TAG = "surenet_hub";
 static constexpr size_t EVENT_QUEUE_LENGTH = 64;
 static constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = 60000;
 static constexpr uint32_t RESTART_DELAY_MS = 1000;
+// The counter is saved at most once per interval, so a power loss can lose up to this many values.
+static constexpr uint16_t COUNTER_RESTORE_MARGIN = 64;
 static constexpr uint32_t FAST_POLL_MS = 500;
 static constexpr uint32_t SLOW_POLL_MS = 5000;
 static constexpr uint32_t MINUTES_PER_DAY = 24 * 60;
@@ -73,10 +75,13 @@ void SurenetHub::setup() {
   HubSettings settings;
   settings.hub = stored.hub;
   settings.flap_eui = stored.flap_eui;
-  settings.hub_counter = stored.hub_counter;
+  settings.hub_counter = stored.hub_counter + COUNTER_RESTORE_MARGIN;
   settings.channel = this->channel_;
   settings.devices = std::move(stored.devices);
-  this->counter_ = stored.hub_counter;
+  this->counter_ = settings.hub_counter;
+  store_counter(this->counter_);
+  this->counter_saved_ = true;
+  this->counter_saved_at_ = millis();
   this->task_ = std::make_unique<HubTask>(settings, this->events_);
   if (!this->task_->start()) {
     ESP_LOGE(TAG, "Failed to start the hub task");
