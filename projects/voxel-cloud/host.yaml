@@ -12,8 +12,18 @@ light:
 - id: "out1"
   platform: "voxel_cloud"
   num_leds: ${out1_num_leds}
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out1_max_current_ma}
 
 - id: "out2"
   platform: "voxel_cloud"
   num_leds: ${out2_num_leds}
   offset: ${out1_num_leds}
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out2_max_current_ma}

@@ -4,6 +4,8 @@ substitutions:
   language: "en"
   out1_num_leds: 667
   out2_num_leds: 667
+  out1_max_current_ma: 5000
+  out2_max_current_ma: 5000
   calibration_timeout: "15min"
   components_source:
     type: "local"

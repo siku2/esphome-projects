@@ -6,3 +6,5 @@ packages:
       friendly_name: "Voxel Cloud"
       language: "de"
       out1_num_leds: 666
+      # LED power still runs through the board, which is rated for 2 A.
+      out1_max_current_ma: 2000

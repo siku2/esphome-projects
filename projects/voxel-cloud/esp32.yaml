@@ -27,6 +27,12 @@ light:
   bit1_high: "800ns"
   bit1_low: "450ns"
   reset_low: "300us"
+  # WS2815 draws at most about 15 mA per LED, so this overestimates mixed colors.
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out1_max_current_ma}
 
 - <<: *out1
   id: "out2"
@@ -34,3 +40,8 @@ light:
     number: "GPIO2"
     ignore_strapping_warning: true
   num_leds: ${out2_num_leds}
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out2_max_current_ma}
