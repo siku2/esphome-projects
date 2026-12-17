@@ -6,7 +6,6 @@ from esphome.const import CONF_ID, CONF_NAME, CONF_NUM_LEDS
 
 CODEOWNERS = ["@siku2"]
 
-CONF_BANDS = "bands"
 CONF_COUNT = "count"
 CONF_FIREFLIES = "fireflies"
 CONF_SPACING = "spacing"
@@ -20,7 +19,6 @@ voxel_cloud_ns = cg.esphome_ns.namespace("voxel_cloud")
 VoxelCloud = voxel_cloud_ns.class_("VoxelCloud", cg.Component)
 CalibrationEffect = voxel_cloud_ns.class_("CalibrationEffect", AddressableLightEffect)
 SpatialEffect = voxel_cloud_ns.class_("SpatialEffect", AddressableLightEffect)
-GradientEffect = voxel_cloud_ns.class_("GradientEffect", SpatialEffect)
 PlaneEffect = voxel_cloud_ns.class_("PlaneEffect", SpatialEffect)
 RippleEffect = voxel_cloud_ns.class_("RippleEffect", SpatialEffect)
 ParticleEffect = voxel_cloud_ns.class_("ParticleEffect", AddressableLightEffect)
@@ -72,18 +70,6 @@ async def spatial_effect_to_code(config, effect_id):
     var = cg.new_Pvariable(effect_id, config[CONF_NAME])
     cg.add(var.set_parent(await cg.get_variable(config[CONF_VOXEL_CLOUD_ID])))
     cg.add(var.set_period(config[CONF_PERIOD].total_milliseconds))
-    return var
-
-
-@register_addressable_effect(
-    "voxel_cloud_gradient",
-    GradientEffect,
-    "Gradient",
-    {**SPATIAL_SCHEMA, cv.Optional(CONF_BANDS, default=1.0): cv.positive_float},
-)
-async def gradient_effect_to_code(config, effect_id):
-    var = await spatial_effect_to_code(config, effect_id)
-    cg.add(var.set_bands(config[CONF_BANDS]))
     return var
 
 

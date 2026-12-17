@@ -59,9 +59,6 @@ light:
   effects:
   - voxel_cloud_calibration:
       name: "${i18n.voxelcloud[language].calibration}"
-  - voxel_cloud_gradient:
-      name: "${i18n.voxelcloud[language].gradient}"
-      period: "6s"
   - voxel_cloud_plane:
       name: "${i18n.voxelcloud[language].plane}"
   - voxel_cloud_ripple:

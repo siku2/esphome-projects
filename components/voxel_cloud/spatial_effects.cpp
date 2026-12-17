@@ -2,7 +2,6 @@
 
 #include <cmath>
 
-#include "esphome/components/light/esp_hsv_color.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 
@@ -54,15 +53,6 @@ void SpatialEffect::apply(light::AddressableLight &it, const Color &current_colo
 Color SpatialEffect::color_pixel(const Vec3 &p, const Color &base) {
   const float value = this->intensity(p);
   return value <= 0 ? Color::BLACK : base * static_cast<uint8_t>(value * 255);
-}
-
-Color GradientEffect::color_pixel(const Vec3 &p, const Color &base) {
-  const Vec3 lo = this->parent_->min(), hi = this->parent_->max();
-  const float height = hi.z - lo.z;
-  const float t = height > 0 ? (p.z - lo.z) / height : 0;
-  float hue = t * this->bands_ - this->phase_;
-  hue -= std::floor(hue);
-  return light::ESPHSVColor(static_cast<uint8_t>(hue * 255), 255, 255).to_rgb();
 }
 
 void PlaneEffect::begin_frame(float phase, uint32_t pass) {

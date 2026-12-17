@@ -30,20 +30,6 @@ class SpatialEffect : public light::AddressableLightEffect {
   uint32_t last_pass_{UINT32_MAX};
 };
 
-/// Rainbow along the height that scrolls upwards.
-class GradientEffect : public SpatialEffect {
- public:
-  explicit GradientEffect(const char *name) : SpatialEffect(name) {}
-  void set_bands(float bands) { this->bands_ = bands; }
-
- protected:
-  void begin_frame(float phase, uint32_t pass) override { this->phase_ = phase; }
-  Color color_pixel(const Vec3 &p, const Color &base) override;
-
-  float bands_{1};
-  float phase_{0};
-};
-
 /// A plane that sweeps through the LEDs in a new random direction on every pass.
 class PlaneEffect : public SpatialEffect {
  public:
