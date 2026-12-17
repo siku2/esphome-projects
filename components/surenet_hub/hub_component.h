@@ -123,6 +123,7 @@ class SurenetHub : public Component, public NetworkListener {
   int32_t utc_offset_s_{0};
   uint16_t counter_{0};
   bool counter_dirty_{false};
+  bool restarting_{false};
   bool counter_saved_{false};
   uint32_t counter_saved_at_{0};
 };

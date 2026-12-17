@@ -123,7 +123,7 @@ void SurenetHub::dump_config() {
 }
 
 void SurenetHub::on_shutdown() {
-  if (this->counter_dirty_ && store_counter(this->counter_))
+  if (!this->restarting_ && this->counter_dirty_ && store_counter(this->counter_))
     this->counter_dirty_ = false;
 #ifdef USE_ESP32
   // A soft reset with 802.15.4 still on leaves Wi-Fi unable to scan until the next power cycle.
@@ -160,6 +160,7 @@ bool SurenetHub::provision(const std::string &hub_eui, int32_t pan_id, const std
   stored.hub_counter = static_cast<uint16_t>(hub_counter);
   if (!store_provisioning(stored))
     return false;
+  this->restarting_ = true;
   this->counter_dirty_ = false;
   ESP_LOGI(TAG, "Provisioning stored, restarting");
   this->restart_();
@@ -169,6 +170,7 @@ bool SurenetHub::provision(const std::string &hub_eui, int32_t pan_id, const std
 void SurenetHub::clear_provisioning() {
   if (!surenet_hub::clear_provisioning())
     return;
+  this->restarting_ = true;
   this->counter_dirty_ = false;
   ESP_LOGI(TAG, "Provisioning cleared, restarting");
   this->restart_();
@@ -315,6 +317,8 @@ void SurenetHub::check_utc_offset() {
 }
 
 void SurenetHub::save_counter_() {
+  if (this->restarting_)
+    return;
   const uint32_t now = millis();
   const uint32_t elapsed = now - this->counter_saved_at_;
   if (this->counter_saved_ && elapsed < COUNTER_SAVE_INTERVAL_MS) {
@@ -372,9 +376,12 @@ void SurenetHub::handle_event_(Event &event) {
         this->pairing_mode_->publish_state(event.flag);
       break;
     case EventKind::DEVICES:
-      store_devices(event.blob);
+      if (!this->restarting_)
+        store_devices(event.blob);
       break;
     case EventKind::COUNTER:
+      if (this->restarting_)
+        break;
       this->counter_ = static_cast<uint16_t>(event.number);
       this->counter_dirty_ = true;
       this->save_counter_();
