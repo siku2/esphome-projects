@@ -28,12 +28,19 @@ static const gpio_dt_spec irq_pin = GPIO_DT_SPEC_GET(RADIO_NODE, irq_gpios);
 
 class ZephyrBus : public Rf233Bus {
  public:
+  // The LPSPI driver ends a transfer without RX data as soon as its TX FIFO drains and raises the chip
+  // select while the last byte is still on the wire. The radio then drops the write, so always receive.
   bool transfer(const uint8_t *tx, uint8_t *rx, size_t length) override {
+    if (rx == nullptr) {
+      if (length > sizeof(this->rx_sink_))
+        return false;
+      rx = this->rx_sink_;
+    }
     const spi_buf tx_buf = {.buf = const_cast<uint8_t *>(tx), .len = length};
     const spi_buf rx_buf = {.buf = rx, .len = length};
     const spi_buf_set tx_set = {.buffers = &tx_buf, .count = 1};
     const spi_buf_set rx_set = {.buffers = &rx_buf, .count = 1};
-    return spi_transceive_dt(&spi, &tx_set, rx != nullptr ? &rx_set : nullptr) == 0;
+    return spi_transceive_dt(&spi, &tx_set, &rx_set) == 0;
   }
   void set_reset(bool asserted) override { gpio_pin_set_dt(&reset_pin, asserted); }
   void set_sleep_tr(bool high) override { gpio_pin_set_dt(&sleep_pin, high); }
@@ -43,6 +50,9 @@ class ZephyrBus : public Rf233Bus {
     else
       k_usleep(us);
   }
+
+ protected:
+  uint8_t rx_sink_[2 + MAX_PSDU_LENGTH + 1];
 };
 
 class QueueSink : public Rf233Sink {
