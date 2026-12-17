@@ -67,15 +67,7 @@ void ImxrtComponent::feed_watchdog_() {
   sys_write16(WSR_KEY2, WDOG_WSR);
 }
 
-// Workaround: without a periodic kernel timer the hub locks up after the first main loop
-// sleep. The root cause is not known yet.
-static struct k_timer keepalive_timer;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-static volatile uint32_t keepalive_count;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-static void keepalive_tick(struct k_timer * /*timer*/) { keepalive_count = keepalive_count + 1; }
-
 void ImxrtComponent::setup() {
-  k_timer_init(&keepalive_timer, keepalive_tick, nullptr);
-  k_timer_start(&keepalive_timer, K_SECONDS(1), K_SECONDS(1));
 #ifdef USE_IMXRT_MDNS
   update_mdns_mac();
 #endif
