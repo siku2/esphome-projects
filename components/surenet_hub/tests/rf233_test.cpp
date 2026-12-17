@@ -19,6 +19,9 @@ class FakeRadio : public Rf233Bus {
   uint8_t part = 0x0b;
   uint8_t trac_after_tx = 0;
   bool tx_end_comes = true;
+  bool fail_transfers = false;
+  uint8_t readback_xor = 0;
+  bool stuck_in_p_on = false;
   std::vector<uint8_t> frame_buffer;
   std::vector<uint8_t> sent;
   uint8_t pending_irq = 0;
@@ -26,6 +29,8 @@ class FakeRadio : public Rf233Bus {
   std::vector<uint8_t> log;
 
   bool transfer(const uint8_t *tx, uint8_t *rx, size_t length) override {
+    if (fail_transfers)
+      return false;
     if (rx != nullptr)
       memset(rx, 0, length);
     const uint8_t cmd = tx[0];
@@ -50,6 +55,8 @@ class FakeRadio : public Rf233Bus {
         return static_cast<uint8_t>((trac_after_tx << 5) | state);
       case Rf233::REG_PART_NUM:
         return part;
+      case Rf233::REG_CSMA_SEED_1:
+        return reg[r] ^ readback_xor;
       case Rf233::REG_IRQ_STATUS: {
         const uint8_t v = pending_irq;
         pending_irq = 0;
@@ -62,6 +69,8 @@ class FakeRadio : public Rf233Bus {
 
   void write(uint8_t r, uint8_t v) {
     if (r == Rf233::REG_TRX_STATE) {
+      if (stuck_in_p_on)
+        return;
       if (v == Rf233::STATE_TRX_OFF || v == Rf233::CMD_FORCE_TRX_OFF)
         state = Rf233::STATE_TRX_OFF;
       else if (state != 0x00)
@@ -158,6 +167,100 @@ void test_start_fails_on_wrong_part() {
   CHECK(!rf.running());
 }
 
+void test_start_reports_the_failed_step() {
+  FakeRadio radio;
+  radio.part = 0x07;
+  Rf233 rf(radio);
+  CHECK(!rf.start(make_config()));
+  CHECK(strcmp(rf.start_error().step, "PART_NUM") == 0);
+  CHECK(rf.start_error().got == 0x07);
+  CHECK(rf.start_error().want == Rf233::PART_AT86RF233);
+
+  FakeRadio stuck;
+  stuck.stuck_in_p_on = true;
+  Rf233 rf_stuck(stuck);
+  CHECK(!rf_stuck.start(make_config()));
+  CHECK(strcmp(rf_stuck.start_error().step, "P_ON to TRX_OFF") == 0);
+  CHECK(rf_stuck.start_error().got == 0);
+  CHECK(rf_stuck.start_error().want == Rf233::STATE_TRX_OFF);
+
+  FakeRadio bad_readback;
+  bad_readback.readback_xor = 0x01;
+  Rf233 rf_readback(bad_readback);
+  CHECK(!rf_readback.start(make_config()));
+  CHECK(strcmp(rf_readback.start_error().step, "config readback") == 0);
+  CHECK(rf_readback.start_error().got == 0xc9);
+  CHECK(rf_readback.start_error().want == 0xc8);
+
+  FakeRadio broken;
+  broken.fail_transfers = true;
+  Rf233 rf_broken(broken);
+  CHECK(!rf_broken.start(make_config()));
+  CHECK(strcmp(rf_broken.start_error().step, "PART_NUM transfer") == 0);
+}
+
+void test_service_reports_transfer_failure() {
+  FakeRadio radio;
+  Rf233 rf(radio);
+  Collect sink;
+  CHECK(rf.start(make_config()));
+  radio.receive({0x01, 0x02}, 10, 50);
+  radio.fail_transfers = true;
+  CHECK(!rf.service(sink));
+  CHECK(sink.frames.empty());
+}
+
+void test_poll_returns_to_receive() {
+  FakeRadio radio;
+  Rf233 rf(radio);
+  Collect sink;
+  CHECK(rf.poll(sink));
+  CHECK(rf.start(make_config()));
+  CHECK(rf.poll(sink));
+  CHECK(radio.state == Rf233::STATE_RX_AACK_ON);
+
+  radio.state = Rf233::STATE_TRX_OFF;
+  CHECK(rf.poll(sink));
+  CHECK(radio.state == Rf233::STATE_RX_AACK_ON);
+
+  radio.state = Rf233::STATE_BUSY_RX_AACK;
+  CHECK(rf.poll(sink));
+  CHECK(radio.state == Rf233::STATE_BUSY_RX_AACK);
+  radio.state = Rf233::STATE_RX_AACK_ON;
+
+  radio.receive({0x01, 0x02, 0x03}, 10, 50);
+  CHECK(rf.poll(sink));
+  CHECK(sink.frames.size() == 1);
+
+  radio.fail_transfers = true;
+  CHECK(!rf.poll(sink));
+  radio.fail_transfers = false;
+  CHECK(rf.poll(sink));
+}
+
+void test_poll_restarts_after_a_failed_recovery() {
+  FakeRadio radio;
+  Rf233 rf(radio);
+  Collect sink;
+  CHECK(rf.start(make_config()));
+  radio.state = 0x00;
+  radio.reg[Rf233::REG_PAN_ID_0] = 0;
+  radio.stuck_in_p_on = true;
+  CHECK(!rf.poll(sink));
+  CHECK(!rf.running());
+  CHECK(rf.active());
+  radio.stuck_in_p_on = false;
+  CHECK(rf.poll(sink));
+  CHECK(rf.running());
+  CHECK(radio.state == Rf233::STATE_RX_AACK_ON);
+  CHECK(radio.reg[Rf233::REG_PAN_ID_0] == 0x34);
+
+  rf.stop();
+  CHECK(!rf.active());
+  CHECK(rf.poll(sink));
+  CHECK(!rf.running());
+}
+
 void test_receive() {
   FakeRadio radio;
   Rf233 rf(radio);
@@ -248,6 +351,10 @@ int main() {
   test_start_configures_after_trx_off();
   test_start_options();
   test_start_fails_on_wrong_part();
+  test_start_reports_the_failed_step();
+  test_service_reports_transfer_failure();
+  test_poll_returns_to_receive();
+  test_poll_restarts_after_a_failed_recovery();
   test_receive();
   test_transmit_success();
   test_transmit_failures();

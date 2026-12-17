@@ -42,6 +42,13 @@ struct Rf233Config {
   bool frame_pending{false};
 };
 
+/// Why start() failed. The values are what the chip returned and what the driver expected.
+struct Rf233StartError {
+  const char *step{nullptr};
+  uint8_t got{0};
+  uint8_t want{0};
+};
+
 /// The AT86RF233 as a PAN coordinator in extended operating mode (RX_AACK and TX_ARET).
 /// The caller serializes all calls.
 class Rf233 {
@@ -51,9 +58,16 @@ class Rf233 {
   bool start(const Rf233Config &config);
   void stop();
   bool running() const { return this->running_; }
+  /// True from a successful start() until stop(), also while a recovery is under way.
+  bool active() const { return this->active_; }
+  const Rf233StartError &start_error() const { return this->start_error_; }
 
-  /// Reads the interrupt status and passes a received frame to the sink.
-  void service(Rf233Sink &sink);
+  /// Reads the interrupt status and passes a received frame to the sink. Returns false when an SPI transfer failed.
+  bool service(Rf233Sink &sink);
+
+  /// Safety check for a slow timer. Services the interrupt, then returns the radio to receive or restarts it.
+  /// Returns false when the caller should try again soon.
+  bool poll(Rf233Sink &sink);
 
   /// Sends a PSDU without the FCS. No CSMA and no retries. Returns false when the ACK is missing.
   /// A frame that arrived just before the transmission goes to the sink first.
@@ -86,6 +100,7 @@ class Rf233 {
 
   static constexpr uint8_t STATE_TRX_OFF = 0x08;
   static constexpr uint8_t STATE_RX_AACK_ON = 0x16;
+  static constexpr uint8_t STATE_BUSY_RX_AACK = 0x16 + 0x08;
   static constexpr uint8_t STATE_TX_ARET_ON = 0x19;
   static constexpr uint8_t CMD_FORCE_TRX_OFF = 0x03;
 
@@ -108,9 +123,14 @@ class Rf233 {
   bool configure_(const Rf233Config &config);
   bool read_frame_(Rf233Frame &frame);
   bool back_to_receive_();
+  bool fail_(const char *step, uint8_t got, uint8_t want);
 
   Rf233Bus &bus_;
+  Rf233Config config_;
+  Rf233StartError start_error_;
+  uint8_t last_status_{0};
   bool running_{false};
+  bool active_{false};
   bool frame_pending_{false};
 };
 

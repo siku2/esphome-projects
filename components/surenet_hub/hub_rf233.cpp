@@ -29,10 +29,18 @@ bool Rf233::wait_state_(uint8_t want, uint32_t timeout_ms) {
   const uint32_t steps = timeout_ms * 1000 / POLL_STEP_US;
   for (uint32_t i = 0; i <= steps; i++) {
     uint8_t status = 0;
-    if (this->read_(REG_TRX_STATUS, status) && (status & STATE_MASK) == want)
-      return true;
+    if (this->read_(REG_TRX_STATUS, status)) {
+      this->last_status_ = status & STATE_MASK;
+      if (this->last_status_ == want)
+        return true;
+    }
     this->bus_.delay_us(POLL_STEP_US);
   }
+  return false;
+}
+
+bool Rf233::fail_(const char *step, uint8_t got, uint8_t want) {
+  this->start_error_ = {step, got, want};
   return false;
 }
 
@@ -52,11 +60,17 @@ bool Rf233::configure_(const Rf233Config &config) {
   const uint8_t seed =
       CSMA_SEED_1_AACK_FVN_ANY | CSMA_SEED_1_AACK_I_AM_COORD | (config.frame_pending ? CSMA_SEED_1_AACK_SET_PD : 0);
   ok &= this->write_(REG_CSMA_SEED_1, seed);
+  if (!ok)
+    return this->fail_("config write", 0, 0);
   uint8_t readback = 0;
-  return ok && this->read_(REG_CSMA_SEED_1, readback) && readback == seed;
+  if (!this->read_(REG_CSMA_SEED_1, readback))
+    return this->fail_("config readback transfer", 0, seed);
+  return readback == seed || this->fail_("config readback", readback, seed);
 }
 
 bool Rf233::start(const Rf233Config &config) {
+  this->running_ = false;
+  this->config_ = config;
   this->bus_.set_sleep_tr(false);
   this->bus_.set_reset(true);
   this->bus_.delay_us(2000);
@@ -64,23 +78,33 @@ bool Rf233::start(const Rf233Config &config) {
   this->bus_.delay_us(5000);
 
   uint8_t part = 0;
-  if (!this->read_(REG_PART_NUM, part) || part != PART_AT86RF233)
-    return false;
+  if (!this->read_(REG_PART_NUM, part))
+    return this->fail_("PART_NUM transfer", 0, PART_AT86RF233);
+  if (part != PART_AT86RF233)
+    return this->fail_("PART_NUM", part, PART_AT86RF233);
   // After the reset the radio sits in P_ON and ignores register writes until TRX_OFF.
-  if (!this->write_(REG_TRX_STATE, STATE_TRX_OFF) || !this->wait_state_(STATE_TRX_OFF, 100))
-    return false;
+  this->last_status_ = 0;
+  if (!this->write_(REG_TRX_STATE, STATE_TRX_OFF))
+    return this->fail_("TRX_OFF write", 0, STATE_TRX_OFF);
+  if (!this->wait_state_(STATE_TRX_OFF, 100))
+    return this->fail_("P_ON to TRX_OFF", this->last_status_, STATE_TRX_OFF);
   if (!this->configure_(config))
     return false;
   uint8_t irq = 0;
   this->read_(REG_IRQ_STATUS, irq);
   this->frame_pending_ = config.frame_pending;
-  if (!this->write_(REG_TRX_STATE, STATE_RX_AACK_ON) || !this->wait_state_(STATE_RX_AACK_ON, 10))
-    return false;
+  this->last_status_ = 0;
+  if (!this->write_(REG_TRX_STATE, STATE_RX_AACK_ON))
+    return this->fail_("RX_AACK_ON write", 0, STATE_RX_AACK_ON);
+  if (!this->wait_state_(STATE_RX_AACK_ON, 10))
+    return this->fail_("RX_AACK_ON wait", this->last_status_, STATE_RX_AACK_ON);
   this->running_ = true;
+  this->active_ = true;
   return true;
 }
 
 void Rf233::stop() {
+  this->active_ = false;
   if (!this->running_)
     return;
   this->write_(REG_TRX_STATE, CMD_FORCE_TRX_OFF);
@@ -89,6 +113,7 @@ void Rf233::stop() {
 
 bool Rf233::set_frame_pending(bool pending) {
   this->frame_pending_ = pending;
+  this->config_.frame_pending = pending;
   if (!this->running_)
     return true;
   uint8_t seed = 0;
@@ -115,19 +140,40 @@ bool Rf233::read_frame_(Rf233Frame &frame) {
   return true;
 }
 
-void Rf233::service(Rf233Sink &sink) {
+bool Rf233::service(Rf233Sink &sink) {
   if (!this->running_)
-    return;
+    return true;
   uint8_t irq = 0;
-  if (!this->read_(REG_IRQ_STATUS, irq) || (irq & IRQ_TRX_END) == 0)
-    return;
+  if (!this->read_(REG_IRQ_STATUS, irq))
+    return false;
+  if ((irq & IRQ_TRX_END) == 0)
+    return true;
   uint8_t ed = 0xff;
   this->read_(REG_PHY_ED_LEVEL, ed);
   Rf233Frame frame;
-  if (!this->read_frame_(frame) || frame.length == 0)
-    return;
+  if (!this->read_frame_(frame))
+    return false;
+  if (frame.length == 0)
+    return true;
   frame.rssi = ed > 84 ? -127 : static_cast<int8_t>(RSSI_BASE_DBM + ed);
   sink.on_frame(frame);
+  return true;
+}
+
+bool Rf233::poll(Rf233Sink &sink) {
+  if (!this->active_)
+    return true;
+  if (!this->running_)
+    return this->start(this->config_);
+  if (!this->service(sink))
+    return false;
+  uint8_t status = 0;
+  if (!this->read_(REG_TRX_STATUS, status))
+    return false;
+  status &= STATE_MASK;
+  if (status == STATE_RX_AACK_ON || status == STATE_BUSY_RX_AACK)
+    return true;
+  return this->back_to_receive_() || this->start(this->config_);
 }
 
 bool Rf233::back_to_receive_() {
