@@ -99,36 +99,6 @@ static void on_irq_work(k_work *work) {
 
 static void on_irq_edge(const device *, gpio_callback *, uint32_t) { k_work_reschedule(&irq_work, K_NO_WAIT); }
 
-static bool initialized = false;
-static std::atomic<uint32_t> rx_received{0};
-static std::atomic<uint32_t> rx_dropped{0};
-
-void QueueSink::on_frame(const Rf233Frame &frame) {
-  rx_received.fetch_add(1, std::memory_order_relaxed);
-  TaskItem item;
-  item.kind = ItemKind::FRAME;
-  item.timestamp_us = k_ticks_to_us_floor64(k_uptime_ticks());
-  item.rssi = frame.rssi;
-  item.lqi = frame.lqi;
-  item.length = frame.length;
-  memcpy(item.data, frame.data, frame.length);
-  if (k_msgq_put(rx_queue, &item, K_NO_WAIT) != 0)
-    rx_dropped.fetch_add(1, std::memory_order_relaxed);
-}
-
-// The interrupt line stays high until the status register is read, so drain it before waiting for the next edge.
-static void on_irq_work(k_work *) {
-  k_mutex_lock(&radio_lock, K_FOREVER);
-  for (uint32_t i = 0; i < IRQ_DRAIN_LIMIT && rf233.running(); i++) {
-    rf233.service(sink);
-    if (gpio_pin_get_dt(&irq_pin) <= 0)
-      break;
-  }
-  k_mutex_unlock(&radio_lock);
-}
-
-static void on_irq_edge(const device *, gpio_callback *, uint32_t) { k_work_submit(&irq_work); }
-
 static bool initialize() {
   if (initialized)
     return true;
