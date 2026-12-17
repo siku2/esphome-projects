@@ -25,6 +25,7 @@ class ImxrtComponent : public Component {
   bool is_confirmed() const { return this->confirmed_; }
 
  protected:
+  void read_reset_cause_();
   void setup_watchdog_();
   void feed_watchdog_();
   bool is_ready_to_confirm_() const;
@@ -36,6 +37,8 @@ class ImxrtComponent : public Component {
   uint32_t last_loop_ms_{0};
   uint32_t ready_since_ms_{0};
   uint32_t next_confirm_try_ms_{0};
+  uint32_t reset_status_{0};
+  uint16_t watchdog_reset_status_{0};
   bool ready_{false};
   bool confirmed_{false};
   bool watchdog_running_{false};
