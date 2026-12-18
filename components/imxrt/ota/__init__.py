@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import network
 from esphome.components.imxrt.const import DOMAIN, SMP_UDP_PORT
+from esphome.components.nrf52.const import SMP_UDP_LINK_MTU
 from esphome.components.ota import BASE_OTA_SCHEMA, OTAComponent, ota_to_code
 from esphome.components.zephyr import zephyr_add_prj_conf
 from esphome.const import CONF_ID
@@ -14,9 +15,9 @@ ImxrtMcumgrOTAComponent = cg.esphome_ns.namespace("imxrt").class_(
     "McumgrOTAComponent", OTAComponent
 )
 
-# SMP over UDP fits in an Ethernet frame. The host sends frames of at most
-# 1280 bytes, so the device needs room for that minus the IPv4 and UDP headers.
-UDP_MTU = 1280 - 28
+# The host sends frames of at most SMP_UDP_LINK_MTU bytes, so the device needs
+# room for that minus the IPv4 and UDP headers.
+UDP_MTU = SMP_UDP_LINK_MTU - 28
 
 CONFIG_SCHEMA = cv.All(
     cv.Schema(

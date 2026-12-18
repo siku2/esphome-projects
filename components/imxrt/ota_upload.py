@@ -12,12 +12,13 @@ from esphome.espota2 import ProgressBar
 from esphome.helpers import resolve_ip_address
 from esphome.types import ConfigType
 
-from .const import DOMAIN, SMP_UDP_PORT
+from . import has_network_ota
+from .const import SMP_UDP_PORT
 from .framework import firmware_image_path
 
 _LOGGER = logging.getLogger(__name__)
 
-# The image is confirmed only after the device runs 60 s, so state reads show it as test
+# The image stays in test state until the device confirms it after confirm_after
 RESET_DELAY = 2.0
 
 
@@ -145,9 +146,7 @@ async def _upload_any(host: str, addresses: list[str], firmware: Path) -> None:
 def upload(config: ConfigType, args, host: str) -> bool:
     from esphome.upload_targets import PortType, get_port_type
 
-    if get_port_type(host) != PortType.NETWORK or not any(
-        ota.get("platform") == DOMAIN for ota in config.get("ota", [])
-    ):
+    if get_port_type(host) != PortType.NETWORK or not has_network_ota(config):
         return False
     file = getattr(args, "file", None)
     firmware = Path(file) if file else firmware_image_path()

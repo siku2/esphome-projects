@@ -1,4 +1,4 @@
-import logging
+from typing import Any
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -32,7 +32,8 @@ from esphome.const import (
 from esphome.const import (
     __version__ as esphome_version,
 )
-from esphome.core import CORE, CoroPriority, coroutine_with_priority
+from esphome.core import CORE, CoroPriority, EsphomeError, coroutine_with_priority
+from esphome.helpers import cpp_string_escape
 from esphome.types import ConfigType
 
 from . import framework
@@ -51,12 +52,9 @@ from .const import (
 AUTO_LOAD = ["zephyr", "preferences"]
 IS_TARGET_PLATFORM = True
 
-_LOGGER = logging.getLogger(__name__)
-
 imxrt_ns = cg.esphome_ns.namespace("imxrt")
 ImxrtComponent = imxrt_ns.class_("ImxrtComponent", cg.Component)
 
-DEFAULT_BOARD = "sureflap_hub"
 DEFAULT_VARIANT = "mimxrt1021"
 CONF_ZEPHYR_OPTIONS = "zephyr_options"
 DEFAULT_ZEPHYR_VERSION = cv.Version(4, 5, 0)
@@ -83,7 +81,7 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(ImxrtComponent),
-            cv.Optional(CONF_BOARD, default=DEFAULT_BOARD): cv.string_strict,
+            cv.Required(CONF_BOARD): cv.string_strict,
             cv.Optional(CONF_VARIANT, default=DEFAULT_VARIANT): cv.string_strict,
             cv.Optional(CONF_BOARD_ROOT): cv.Any(
                 cv.directory, cv.ensure_list(cv.directory)
@@ -91,18 +89,18 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ZEPHYR_BASE): cv.directory,
             cv.Optional(CONF_MODULES): cv.ensure_list(cv.directory),
             cv.Optional(CONF_TOOLCHAIN_PATH): cv.directory,
-            cv.Optional(CONF_CONFIRM_AFTER, default="60s"): cv.All(
-                cv.positive_time_period_seconds
-            ),
-            cv.Optional(CONF_REVERT_AFTER, default="5min"): cv.All(
-                cv.positive_time_period_seconds
-            ),
+            cv.Optional(
+                CONF_CONFIRM_AFTER, default="60s"
+            ): cv.positive_time_period_seconds,
+            cv.Optional(
+                CONF_REVERT_AFTER, default="5min"
+            ): cv.positive_time_period_seconds,
             cv.Optional(CONF_ZEPHYR_OPTIONS, default={}): cv.Schema(
                 {cv.string_strict: cv.Any(cv.boolean, cv.int_, cv.string_strict)}
             ),
-            cv.Optional(CONF_WATCHDOG_TIMEOUT, default="30s"): cv.All(
-                cv.positive_time_period_seconds
-            ),
+            cv.Optional(
+                CONF_WATCHDOG_TIMEOUT, default="30s"
+            ): cv.positive_time_period_seconds,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _validate_variant,
@@ -120,9 +118,9 @@ def _final_validate(config: ConfigType) -> None:
             path=[CONF_REVERT_AFTER],
         )
     watchdog = config[CONF_WATCHDOG_TIMEOUT].total_seconds
-    if not 1 <= watchdog <= 128:
+    if not 5 <= watchdog <= 128:
         raise cv.Invalid(
-            f"{CONF_WATCHDOG_TIMEOUT} must be between 1s and 128s",
+            f"{CONF_WATCHDOG_TIMEOUT} must be between 5s and 128s",
             path=[CONF_WATCHDOG_TIMEOUT],
         )
 
@@ -192,22 +190,29 @@ async def _component_to_code(config: ConfigType) -> None:
     await cg.register_component(var, config)
 
 
-# Option names that other components set for older Zephyr releases
+# Options that other components set for older Zephyr releases
 RENAMED_OPTIONS = {
+    # Set by the socket component
     "CONFIG_NET_SOCKETS_POLL_MAX": "CONFIG_ZVFS_POLL_MAX",
+    # Set by the time component
     "CONFIG_POSIX_CLOCK": "CONFIG_POSIX_TIMERS",
 }
-# The hub has no debug probe, so the RTT console that debug enables cannot work
-DROPPED_OPTIONS = (
-    "CONFIG_USE_SEGGER_RTT",
-    "CONFIG_RTT_CONSOLE",
-    "CONFIG_SEGGER_RTT_MODE_BLOCK_IF_FIFO_FULL",
-)
+
+MAX_TXT_ENTRY_BYTES = 255
 
 
-def _txt_entry(key: str, value: str) -> str:
-    entry = f"{key}={value}"
-    return f"\\{len(entry):03o}{entry}"
+def txt_record(entries: list[tuple[str, str]]) -> str:
+    """C string literals for DNS-SD TXT entries, each with its length byte."""
+    parts = []
+    for key, value in entries:
+        entry = f"{key}={value}"
+        length = len(entry.encode("utf-8"))
+        if length > MAX_TXT_ENTRY_BYTES:
+            raise EsphomeError(
+                f"The mDNS TXT entry '{key}' is {length} bytes, the limit is {MAX_TXT_ENTRY_BYTES}"
+            )
+        parts.append(f'"\\{length:03o}" {cpp_string_escape(entry)}')
+    return " ".join(parts)
 
 
 def _mdns_to_code() -> None:
@@ -222,36 +227,34 @@ def _mdns_to_code() -> None:
         return
     entries = []
     if friendly_name := CORE.friendly_name:
-        entries.append(_txt_entry("friendly_name", friendly_name))
+        entries.append(("friendly_name", friendly_name))
     entries += [
-        _txt_entry("version", esphome_version),
-        _txt_entry("mac", "0" * 12),
-        _txt_entry("platform", "IMXRT"),
-        _txt_entry("board", CORE.config[DOMAIN][CONF_BOARD]),
-        _txt_entry("network", "ethernet"),
+        ("version", esphome_version),
+        ("mac", "0" * 12),
+        ("platform", "IMXRT"),
+        ("board", CORE.config[DOMAIN][CONF_BOARD]),
+        ("network", "ethernet"),
+        ("config_hash", f"{CORE.config_hash:08x}"),
     ]
-    entries.append(_txt_entry("config_hash", f"{CORE.config_hash:08x}"))
     if CONF_ENCRYPTION in api_conf:
-        entries.append(
-            _txt_entry("api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256")
-        )
+        entries.append(("api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256"))
     cg.add_define("USE_IMXRT_MDNS")
-    cg.add_define("IMXRT_MDNS_TXT", cg.RawExpression('"' + "".join(entries) + '"'))
-    cg.add_define("IMXRT_MDNS_INSTANCE", cg.RawExpression(f'"{CORE.name}"'))
+    cg.add_define("IMXRT_MDNS_TXT", cg.RawExpression(txt_record(entries)))
+    cg.add_define("IMXRT_MDNS_INSTANCE", CORE.name)
     cg.add_define("IMXRT_MDNS_PORT", api_conf[CONF_PORT])
     for option in ("MDNS_RESPONDER", "DNS_SD", "MDNS_RESPONDER_DNS_SD"):
         zephyr_add_prj_conf(option, True)
 
 
+def rename_options(prj_conf: dict[str, Any]) -> dict[str, Any]:
+    return {RENAMED_OPTIONS.get(name, name): value for name, value in prj_conf.items()}
+
+
 def copy_files() -> None:
-    prj_conf = zephyr_data()[KEY_PRJ_CONF].get("", {})
-    for old, new in RENAMED_OPTIONS.items():
-        if old in prj_conf:
-            prj_conf[new] = prj_conf.pop(old)
-    for option in DROPPED_OPTIONS:
-        prj_conf.pop(option, None)
+    prj_conf = zephyr_data()[KEY_PRJ_CONF]
+    prj_conf[""] = rename_options(prj_conf.get("", {}))
     for name, value in CORE.config[DOMAIN][CONF_ZEPHYR_OPTIONS].items():
-        prj_conf[f"CONFIG_{name.removeprefix('CONFIG_')}"] = (value, True)
+        prj_conf[""][f"CONFIG_{name.removeprefix('CONFIG_')}"] = (value, True)
     zephyr_copy_files()
 
 

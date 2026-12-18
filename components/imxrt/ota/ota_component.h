@@ -8,9 +8,9 @@ struct img_mgmt_upload_check;
 
 namespace esphome::imxrt {
 
-/// Reports the progress of mcumgr image uploads. The image is confirmed by ImxrtComponent.
 static constexpr uint32_t RESET_DELAY_MS = 250;
 
+/// Reports the progress of mcumgr image uploads. The image is confirmed by ImxrtComponent.
 class McumgrOTAComponent : public ota::OTAComponent {
  public:
   McumgrOTAComponent();

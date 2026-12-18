@@ -1,44 +1,10 @@
-import importlib.util
 import socket
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from esphome.core import CORE, EsphomeError
-
-PACKAGE_DIR = Path(__file__).parent.parent
-MODULE = "esphome.components.imxrt"
-
-
-def _load(name: str, path: Path, package: bool = False):
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(
-        name,
-        path,
-        submodule_search_locations=[str(path.parent)] if package else None,
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="module")
-def imxrt():
-    return _load(MODULE, PACKAGE_DIR / "__init__.py", package=True)
-
-
-@pytest.fixture(scope="module")
-def framework(imxrt):
-    return sys.modules[f"{MODULE}.framework"]
-
-
-@pytest.fixture(scope="module")
-def ota_upload(imxrt):
-    return _load(f"{MODULE}.ota_upload", PACKAGE_DIR / "ota_upload.py")
 
 
 def test_image_version_fits_imgtool(framework):
@@ -105,14 +71,126 @@ def test_build_env_uses_gnuarmemb(framework, monkeypatch, tmp_path):
     assert env["PYTHONPATH"] == "/py"
 
 
-def test_image_size_limit(framework, tmp_path):
+DEVICETREE = """
+/ {
+	soc {
+		flash@0 {
+			erase-block-size = < 0x1000 >; /* in board.dts:99 */
+			partitions {
+				/* node '/soc/flash@0/partitions/partition@0' defined in board.dts:111 */
+				boot_partition: partition@0 {
+					reg = < 0x0 0x20000 >;
+				};
+				slot0_partition: partition@20000 {
+					label = "image-0";
+					reg = < 0x20000 0x1e8000 >;
+				};
+			};
+		};
+	};
+};
+"""
+
+
+@pytest.fixture
+def dts(tmp_path):
+    path = tmp_path / "zephyr.dts"
+    path.write_text(DEVICETREE)
+    return path
+
+
+def test_slot_layout(devicetree, dts):
+    assert devicetree.slot_layout(dts) == (0x1E8000, 0x1000)
+
+
+def test_slot_layout_without_slot_fails(devicetree, tmp_path):
+    dts = tmp_path / "zephyr.dts"
+    dts.write_text("/ { };")
+    with pytest.raises(EsphomeError):
+        devicetree.slot_layout(dts)
+
+
+def test_image_size_limit(framework, dts, tmp_path):
+    limit = 0x1E8000 - 2 * 0x1000
+    assert framework.max_image_size(dts) == limit
     image = tmp_path / "image.bin"
     image.write_bytes(b"\0" * 16)
-    framework.check_image_size(image)
+    framework.check_image_size(image, dts)
     with image.open("r+b") as file:
-        file.truncate(framework.MAX_IMAGE_SIZE + 1)
+        file.truncate(limit + 1)
     with pytest.raises(EsphomeError):
-        framework.check_image_size(image)
+        framework.check_image_size(image, dts)
+
+
+def test_build_is_stale_when_board_or_roots_change(framework, tmp_path):
+    (tmp_path / "CMakeCache.txt").write_text(
+        "BOARD:STRING=hub\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
+    )
+    assert not framework._is_stale(tmp_path, False, "hub", ["/a", "/b"])
+    assert framework._is_stale(tmp_path, True, "hub", ["/a", "/b"])
+    assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"])
+    assert framework._is_stale(tmp_path, False, "hub", ["/a"])
+    assert framework._is_stale(tmp_path / "missing", False, "hub", [])
+
+
+CMAKE_LISTS = """\
+cmake_minimum_required(VERSION 3.20.0)
+
+set(Zephyr_DIR "$ENV{ZEPHYR_BASE}/share/zephyr-package/cmake/")
+
+set(EXTRA_ZEPHYR_MODULES "/mods/a")
+
+set(ESPHOME_LIBRARY_DEFINES "-DUSE_IMXRT;-DNAME=\\"x\\"")
+
+find_package(Zephyr REQUIRED)
+
+project(hub)
+
+file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../src/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/../src/*.c")
+
+target_sources(app PRIVATE ${APP_SOURCES})
+target_include_directories(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")
+target_include_directories(app PRIVATE "/compat")
+
+target_compile_options(app PRIVATE
+  "-DUSE_IMXRT"
+  "-DNAME=\\"x\\""
+)
+
+set_source_files_properties(${APP_SOURCES} PROPERTIES
+  COMPILE_OPTIONS "-Wno-unused"
+)
+
+zephyr_ld_options(
+  "-Wl,--gc-sections"
+)
+"""
+
+
+def test_generate_cmake_lists(framework):
+    written = {}
+    flags = [["-DUSE_IMXRT", '-DNAME="x"', "-Wno-unused", "-Wl,--gc-sections"]]
+
+    def write(path, text):
+        written[path] = text
+        return True
+
+    with (
+        patch.object(framework, "lex_cmake_build_flags", return_value=flags),
+        patch.object(framework, "write_file_if_changed", side_effect=write),
+        patch.object(framework, "COMPAT_DIR", Path("/compat")),
+        patch.object(CORE, "name", "hub"),
+        patch.object(type(CORE), "platformio_libraries", {}, create=True),
+        patch.object(
+            CORE, "relative_build_path", side_effect=lambda *p: Path("/b").joinpath(*p)
+        ),
+        patch(
+            "esphome.components.zephyr.library.generate_zephyr_modules",
+            return_value=[Path("/mods/a")],
+        ),
+    ):
+        assert framework._generate_cmake_lists()
+    assert written == {Path("/b/zephyr/CMakeLists.txt"): CMAKE_LISTS}
 
 
 def _reply(**image_fields):
@@ -186,19 +264,40 @@ def test_revert_must_follow_confirm(imxrt):
         imxrt._final_validate(config)
     config["revert_after"] = TimePeriod(seconds=300)
     imxrt._final_validate(config)
-    config["watchdog_timeout"] = TimePeriod(seconds=200)
-    with pytest.raises(cv.Invalid):
-        imxrt._final_validate(config)
+    for seconds in (4, 200):
+        config["watchdog_timeout"] = TimePeriod(seconds=seconds)
+        with pytest.raises(cv.Invalid):
+            imxrt._final_validate(config)
 
 
 def test_renamed_options(imxrt):
-    from esphome.components.zephyr.const import KEY_PRJ_CONF, KEY_ZEPHYR
+    prj_conf = {
+        "CONFIG_NET_SOCKETS_POLL_MAX": (8, True),
+        "CONFIG_POSIX_CLOCK": (True, True),
+        "CONFIG_CPP": (True, True),
+    }
+    assert imxrt.rename_options(prj_conf) == {
+        "CONFIG_ZVFS_POLL_MAX": (8, True),
+        "CONFIG_POSIX_TIMERS": (True, True),
+        "CONFIG_CPP": (True, True),
+    }
 
-    CORE.data[KEY_ZEPHYR] = {
-        KEY_PRJ_CONF: {"": {"CONFIG_NET_SOCKETS_POLL_MAX": (8, True)}}
-    }
-    with patch.object(imxrt, "zephyr_copy_files"):
-        imxrt.copy_files()
-    assert CORE.data[KEY_ZEPHYR][KEY_PRJ_CONF][""] == {
-        "CONFIG_ZVFS_POLL_MAX": (8, True)
-    }
+
+def test_txt_record_escapes_and_prefixes_length(imxrt):
+    record = imxrt.txt_record([("friendly_name", 'A "B" \\ \u00e4')])
+    assert record == ('"\\030" "friendly_name=A \\042B\\042 \\134 \\303\\244"')
+
+
+def test_txt_record_joins_entries(imxrt):
+    assert imxrt.txt_record([("a", "b"), ("c", "d")]) == '"\\003" "a=b" "\\003" "c=d"'
+
+
+def test_txt_record_rejects_long_entry(imxrt):
+    imxrt.txt_record([("k", "v" * 253)])
+    with pytest.raises(EsphomeError, match="'k' is 256 bytes"):
+        imxrt.txt_record([("k", "v" * 254)])
+
+
+def test_txt_record_counts_bytes_not_characters(imxrt):
+    with pytest.raises(EsphomeError):
+        imxrt.txt_record([("k", "\u00e4" * 127)])

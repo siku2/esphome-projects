@@ -3,15 +3,12 @@
 import asyncio
 import hashlib
 import struct
-import sys
 from pathlib import Path
 
 import cbor2
 import pytest
 from esphome.core import EsphomeError
 from smp import header as smpheader
-
-from .test_imxrt import MODULE, PACKAGE_DIR, _load  # noqa: F401  (loads the package)
 
 OLD_HASH = hashlib.sha256(b"old").digest()
 
@@ -123,10 +120,9 @@ async def _run(upload, firmware: Path, hub: FakeHub) -> None:
 
 
 @pytest.fixture
-def upload(monkeypatch):
-    module = _load(f"{MODULE}.ota_upload", PACKAGE_DIR / "ota_upload.py")
-    monkeypatch.setattr(module, "RESET_DELAY", 0.0)
-    return module
+def upload(ota_upload, monkeypatch):
+    monkeypatch.setattr(ota_upload, "RESET_DELAY", 0.0)
+    return ota_upload
 
 
 def test_upload_marks_for_test_and_resets(upload, tmp_path):
@@ -146,6 +142,3 @@ def test_upload_fails_when_test_flag_is_not_set(upload, tmp_path):
     with pytest.raises(EsphomeError, match="did not mark the image for test"):
         asyncio.run(_run(upload, firmware, hub))
     assert not hub.rebooted
-
-
-sys.modules.setdefault("tests_imxrt_flow", sys.modules[__name__])

@@ -3,7 +3,6 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
-#include <zephyr/sys/math_extras.h>
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/mgmt/mcumgr/grp/img_mgmt/img_mgmt_callbacks.h>
 #include <zephyr/mgmt/mcumgr/mgmt/mgmt_defines.h>
@@ -40,8 +39,6 @@ static enum mgmt_cb_return mcumgr_img_mgmt_cb(uint32_t event, enum mgmt_cb_retur
     global_ota_component->update_pending();
   } else if (MGMT_EVT_OP_IMG_MGMT_DFU_STOPPED == event) {
     global_ota_component->update_stopped();
-  } else {
-    ESP_LOGD(TAG, "MCUmgr Image Management Event with the %d ID", u32_count_trailing_zeros(MGMT_EVT_GET_ID(event)));
   }
   return MGMT_CB_OK;
 }
@@ -83,8 +80,13 @@ void McumgrOTAComponent::dump_config() {
 }
 
 void McumgrOTAComponent::update_chunk(const img_mgmt_upload_check &upload) {
-  float percentage = (upload.req->off * 100.0f) / upload.action->size;
-  this->defer([this, percentage]() { this->percentage_ = percentage; });
+  const size_t offset = upload.req->off;
+  const auto size = static_cast<uint64_t>(upload.action->size);
+  this->defer([this, offset, size]() {
+    if (size != 0) {
+      this->percentage_ = (offset * 100.0f) / size;
+    }
+  });
 }
 
 void McumgrOTAComponent::update_started() {

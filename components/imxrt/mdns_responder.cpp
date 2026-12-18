@@ -3,7 +3,6 @@
 
 #include "esphome/core/helpers.h"
 
-#include <zephyr/init.h>
 #include <zephyr/net/dns_sd.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_if.h>
@@ -36,12 +35,5 @@ void update_mdns_mac() {
 }
 
 }  // namespace esphome::imxrt
-
-// Runs before the responder announces the service
-static int mdns_mac_init() {
-  esphome::imxrt::update_mdns_mac();
-  return 0;
-}
-SYS_INIT(mdns_mac_init, APPLICATION, 90);
 
 #endif

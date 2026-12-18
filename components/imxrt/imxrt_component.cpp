@@ -69,7 +69,8 @@ void ImxrtComponent::feed_watchdog_() {
 
 void ImxrtComponent::setup() {
 #ifdef USE_IMXRT_MDNS
-  update_mdns_mac();
+  // The Ethernet component can still change the MAC address in its setup
+  this->defer([]() { update_mdns_mac(); });
 #endif
   this->read_reset_cause_();
   this->setup_watchdog_();

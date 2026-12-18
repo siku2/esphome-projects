@@ -31,8 +31,8 @@ from .const import (
     ENV_MODULES,
     ENV_TOOLCHAIN_PATH,
     ENV_ZEPHYR_BASE,
-    MAX_IMAGE_SIZE,
 )
+from .devicetree import slot_layout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,14 +40,18 @@ _LOGGER = logging.getLogger(__name__)
 COMPAT_DIR = Path(__file__).parent / "compat"
 
 
-def _as_list(value: str | list[str] | None) -> list[str]:
+def _as_list(value: str | Path | list[str] | list[Path] | None) -> list[str]:
     if value is None:
         return []
     return [value] if isinstance(value, (str, Path)) else list(value)
 
 
+def _configured_zephyr_base(config: ConfigType) -> str | None:
+    return config.get(CONF_ZEPHYR_BASE) or os.environ.get(ENV_ZEPHYR_BASE)
+
+
 def zephyr_base(config: ConfigType) -> Path:
-    base = config.get(CONF_ZEPHYR_BASE) or os.environ.get(ENV_ZEPHYR_BASE)
+    base = _configured_zephyr_base(config)
     if not base:
         raise EsphomeError(
             f"No Zephyr tree. Set {ENV_ZEPHYR_BASE} or '{CONF_ZEPHYR_BASE}' in the imxrt block."
@@ -70,7 +74,7 @@ def board_roots(config: ConfigType) -> list[str]:
 
 def zephyr_version(config: ConfigType, default: cv.Version) -> cv.Version:
     """The version of the Zephyr tree, or the default when no tree is given."""
-    base = config.get(CONF_ZEPHYR_BASE) or os.environ.get(ENV_ZEPHYR_BASE)
+    base = _configured_zephyr_base(config)
     if not base:
         return default
     try:
@@ -113,7 +117,6 @@ def _build_env(config: ConfigType) -> dict[str, str]:
         )
     if pythonpath := env.get(ENV_BUILD_PYTHONPATH):
         env["PYTHONPATH"] = pythonpath
-    env.setdefault("CCACHE_DISABLE", "1")
     return env
 
 
@@ -190,14 +193,42 @@ def firmware_image_path() -> Path:
     return build_dir() / "firmware.bin"
 
 
-def check_image_size(image: Path) -> None:
+def max_image_size(devicetree: Path) -> int:
+    """Swap using offset keeps the image one sector in and gives the trailer one sector."""
+    slot_size, sector_size = slot_layout(devicetree)
+    return slot_size - 2 * sector_size
+
+
+def check_image_size(image: Path, devicetree: Path) -> None:
     size = image.stat().st_size
-    if size > MAX_IMAGE_SIZE:
+    limit = max_image_size(devicetree)
+    if size > limit:
         raise EsphomeError(
-            f"The image is {size} bytes, but MCUboot can swap in at most {MAX_IMAGE_SIZE} bytes."
+            f"The image is {size} bytes, but MCUboot can swap in at most {limit} bytes."
         )
-    _LOGGER.info(
-        "Application image: %d of %d bytes MCUboot can swap in", size, MAX_IMAGE_SIZE
+    _LOGGER.info("Application image: %d of %d bytes MCUboot can swap in", size, limit)
+
+
+def _cached_cmake_values(cache: Path) -> dict[str, str]:
+    try:
+        lines = cache.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    return {
+        match.group(1): match.group(2)
+        for line in lines
+        if (match := re.match(r"(\w+):\w+=(.*)", line))
+    }
+
+
+def _is_stale(
+    out: Path, cmake_lists_changed: bool, board: str, roots: list[str]
+) -> bool:
+    cached = _cached_cmake_values(out / "CMakeCache.txt")
+    return (
+        cmake_lists_changed
+        or cached.get("BOARD") != board
+        or cached.get("BOARD_ROOT", "") != ";".join(roots)
     )
 
 
@@ -206,8 +237,9 @@ def compile_firmware(config: ConfigType) -> None:
     cmake_lists_changed = _generate_cmake_lists()
     out = build_dir()
     source_dir = CORE.relative_build_path("zephyr")
+    roots = board_roots(config)
 
-    if (cmake_lists_changed or not (out / "CMakeCache.txt").is_file()) and out.is_dir():
+    if out.is_dir() and _is_stale(out, cmake_lists_changed, config[CONF_BOARD], roots):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
         rmtree(out)
 
@@ -222,7 +254,7 @@ def compile_firmware(config: ConfigType) -> None:
         "-DCMAKE_BUILD_TYPE=MinSizeRel",
         f"-DUSER_CACHE_DIR={out.parent / '.zephyr-cache'}",
     ]
-    if roots := board_roots(config):
+    if roots:
         configure.append(f"-DBOARD_ROOT={';'.join(roots)}")
     if not (out / "build.ninja").is_file() and not run_command_ok(
         configure, env=env, stream_output=True
@@ -234,5 +266,5 @@ def compile_firmware(config: ConfigType) -> None:
     signed = signed_image_path()
     if not signed.is_file():
         raise EsphomeError(f"{signed} was not produced")
-    check_image_size(signed)
+    check_image_size(signed, build_dir() / "zephyr" / "zephyr.dts")
     shutil.copy2(signed, firmware_image_path())
