@@ -382,15 +382,15 @@ void test_on_connected() {
   Rig t;
   t.flap.set_hub_counter(1000);
   t.flap.on_connected();
-  CHECK(t.sent.size() == 3);
-  const uint8_t kinds[3] = {0x10, 0x0c, 0x0b};
-  for (size_t i = 0; i < 3; i++) {
+  CHECK(t.sent.size() == 4);
+  const uint8_t kinds[4] = {0x10, 0x0c, 0x0b, 0x0d};
+  for (size_t i = 0; i < 4; i++) {
     Record r;
     CHECK(decode_record(t.sent[i].body.data(), t.sent[i].body.size(), r));
     CHECK(r.kind == 0x01 && r.counter == 1001 + i);
     CHECK(r.data.size() == 2 && r.data[0] == kinds[i] && r.data[1] == 0);
   }
-  CHECK(t.flap.pending_count() == 3);
+  CHECK(t.flap.pending_count() == 4);
 }
 
 void test_other_cmd_ignored() {

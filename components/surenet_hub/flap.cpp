@@ -122,6 +122,7 @@ void Flap::on_connected() {
   request_read(kind::UNKNOWN_10);
   request_read(kind::BATTERY);
   request_read(kind::INFO);
+  request_read(kind::LOCK_STATUS);
 }
 
 uint16_t Flap::send_record(uint8_t kind, std::vector<uint8_t> data) {
