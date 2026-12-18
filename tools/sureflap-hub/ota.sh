@@ -39,7 +39,7 @@ serial)
 	esac
 	;;
 udp)
-	smp() { smpmgr --ip "$target" --timeout 10 "$@"; }
+	smp() { smpmgr --ip "$target" --timeout 10 --mtu 1024 "$@"; }
 	case "$cmd" in
 	list) smp image state-read ;;
 	upload) smp image upload "$1" ;;
