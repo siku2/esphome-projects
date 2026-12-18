@@ -63,6 +63,7 @@ class HubTask : public surenet::Transmit,
   void run_flap_command_(const TaskItem &item);
   void run_due_work_();
   void start_radio_();
+  void adopt_flap_(const surenet::Eui64 &mac);
   void request_connected_();
   void send_connected_();
   void post_event_(Event &&event);

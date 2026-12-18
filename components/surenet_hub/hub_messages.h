@@ -50,6 +50,7 @@ enum class EventKind : uint8_t {
   PAIRING,
   DEVICES,
   COUNTER,
+  FLAP_EUI,
 };
 
 /// An event from the hub task for the main loop.

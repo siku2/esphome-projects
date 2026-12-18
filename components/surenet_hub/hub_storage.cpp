@@ -95,6 +95,13 @@ bool clear_provisioning() {
   return finish(handle, nvs_erase_all(handle));
 }
 
+bool store_flap_eui(const surenet::Eui64 &flap_eui) {
+  nvs_handle_t handle;
+  if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
+    return false;
+  return finish(handle, nvs_set_blob(handle, KEY_FLAP_EUI, flap_eui.data(), flap_eui.size()));
+}
+
 bool store_devices(const std::vector<uint8_t> &blob) {
   nvs_handle_t handle;
   if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)

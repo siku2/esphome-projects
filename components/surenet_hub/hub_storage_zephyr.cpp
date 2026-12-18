@@ -72,6 +72,16 @@ bool clear_provisioning() {
          counter_pref().save(counter.data(), counter.size()) && write(devices_pref(), devices.data(), devices.size());
 }
 
+bool store_flap_eui(const surenet::Eui64 &flap_eui) {
+  IdentityRecord identity{};
+  StoredProvisioning stored;
+  if (!identity_pref().load(identity.data(), identity.size()) ||
+      !decode_identity(identity, stored.hub, stored.flap_eui))
+    return false;
+  identity = encode_identity(stored.hub, flap_eui);
+  return write(identity_pref(), identity.data(), identity.size());
+}
+
 bool store_devices(const std::vector<uint8_t> &blob) {
   const DeviceListRecord devices = encode_device_list(blob);
   return write(devices_pref(), devices.data(), devices.size());

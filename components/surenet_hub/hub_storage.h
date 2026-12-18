@@ -22,6 +22,7 @@ bool load_provisioning(StoredProvisioning &out);
 /// Replaces everything that is stored. The EUIs are in air order.
 bool store_provisioning(const StoredProvisioning &in);
 bool clear_provisioning();
+bool store_flap_eui(const surenet::Eui64 &flap_eui);
 bool store_devices(const std::vector<uint8_t> &blob);
 bool store_counter(uint16_t counter);
 

@@ -384,6 +384,13 @@ void SurenetHub::handle_event_(Event &event) {
       if (!this->restarting_)
         store_devices(event.blob);
       break;
+    case EventKind::FLAP_EUI: {
+      surenet::Eui64 flap_eui;
+      std::copy_n(event.blob.begin(), flap_eui.size(), flap_eui.begin());
+      if (!this->restarting_)
+        store_flap_eui(flap_eui);
+      break;
+    }
     case EventKind::COUNTER:
       if (this->restarting_)
         break;

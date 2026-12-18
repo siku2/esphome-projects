@@ -13,6 +13,7 @@ static const char *const TAG = "surenet_hub";
 
 static constexpr int64_t MIN_VALID_TIME = 1735689600;  // 2025-01-01
 static constexpr uint8_t AWAKE_NEEDS_KEY = 3;
+static constexpr uint8_t FLAP_PRODUCT_TYPE = 6;
 static constexpr uint64_t RADIO_RETRY_US = 5000000;
 
 static int64_t unix_now() { return static_cast<int64_t>(::time(nullptr)); }
@@ -30,8 +31,12 @@ HubTask::HubTask(const HubSettings &settings, task_util::LoopInbox<Event> &event
   this->flap_.set_hub_counter(settings.hub_counter);
   this->reported_counter_ = settings.hub_counter;
   this->hub_.restore_devices(settings.devices);
-  if (!this->hub_.is_known(settings.flap_eui))
-    this->hub_.add_device(settings.flap_eui, 6);
+  for (const surenet::KnownDevice &device : settings.devices) {
+    if (device.product_type == FLAP_PRODUCT_TYPE && device.mac != settings.flap_eui)
+      this->adopt_flap_(device.mac);
+  }
+  if (!this->hub_.is_known(this->settings_.flap_eui))
+    this->hub_.add_device(this->settings_.flap_eui, FLAP_PRODUCT_TYPE);
 }
 
 bool HubTask::start() {
@@ -171,6 +176,18 @@ void HubTask::run_flap_command_(const TaskItem &item) {
   }
 }
 
+void HubTask::adopt_flap_(const surenet::Eui64 &mac) {
+  if (mac == this->settings_.flap_eui)
+    return;
+  ESP_LOGI(TAG, "A new flap is paired, it replaces the old one");
+  this->hub_.remove_device(this->settings_.flap_eui);
+  this->settings_.flap_eui = mac;
+  Event event;
+  event.kind = EventKind::FLAP_EUI;
+  event.blob.assign(mac.begin(), mac.end());
+  this->post_event_(std::move(event));
+}
+
 void HubTask::request_connected_() {
   this->seen_since_boot_ = true;
   this->connect_pending_ = true;
@@ -214,6 +231,8 @@ bool HubTask::on_app_message(const surenet::Eui64 &device, uint16_t cmd, const u
 
 void HubTask::on_associated(const surenet::Eui64 &mac, uint8_t product_type, uint8_t device_rssi) {
   ESP_LOGI(TAG, "Associated: type %u, device RSSI %u", product_type, device_rssi);
+  if (product_type == FLAP_PRODUCT_TYPE)
+    this->adopt_flap_(mac);
   if (mac == this->settings_.flap_eui)
     this->request_connected_();
 }
