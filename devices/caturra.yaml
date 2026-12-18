@@ -11,3 +11,7 @@ packages:
         slot: 1
       - name: "Minka"
         slot: 2
+  zeromouse: !include
+    file: "../projects/surenet-hub/zeromouse.yaml"
+    vars:
+      prey_entity: "binary_sensor.katzenklappe_sperre"
