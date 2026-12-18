@@ -12,7 +12,7 @@ from bean.provision.common import ProvisionError
 from bean.provision.firmware import Chip, chip_by_esptool_id
 from bean.provision.flasher import LONG_TIMEOUT, Preflight, esptool
 
-TOOL = "esphome_provision 1"
+TOOL = "bean 1"
 
 
 def repo_root() -> Path:

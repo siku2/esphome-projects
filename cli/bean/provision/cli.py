@@ -14,7 +14,7 @@ Backups hold device keys. Without --backup-dir they go to
 backups/<name>-<date> in the current directory.
 
 Commands for installed devices take the API key from --api-key, then
-ESPHOME_API_KEY, then Home Assistant (--ha-url or ESPHOME_PROVISION_HA_URL,
+ESPHOME_API_KEY, then Home Assistant (--ha-url or BEAN_HA_URL,
 log in once with "ha login").
 """
 

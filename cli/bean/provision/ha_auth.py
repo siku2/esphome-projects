@@ -15,7 +15,7 @@ from bean.provision import ha_store
 from bean.provision.common import ProvisionError
 from bean.provision.ha_store import StoredLogin
 
-TOKEN_ENV = "ESPHOME_PROVISION_HA_TOKEN"
+TOKEN_ENV = "BEAN_HA_TOKEN"
 LOGIN_TIMEOUT = 300
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 

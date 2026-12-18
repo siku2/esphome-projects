@@ -127,7 +127,7 @@ def test_ha_url_from_option_or_environment(monkeypatch: pytest.MonkeyPatch) -> N
 def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.delenv(ha_auth.TOKEN_ENV, raising=False)
-    return tmp_path / "esphome-provision" / "ha.json"
+    return tmp_path / "bean" / "ha.json"
 
 
 def mode(path: Path) -> int:
@@ -156,7 +156,7 @@ def test_store_path_falls_back_to_home(
 ) -> None:
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    assert ha_store.store_path() == tmp_path / ".local/state/esphome-provision/ha.json"
+    assert ha_store.store_path() == tmp_path / ".local/state/bean/ha.json"
 
 
 def test_authorize_url() -> None:
