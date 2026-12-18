@@ -40,3 +40,8 @@ def devicetree(imxrt):
 @pytest.fixture(scope="session")
 def ota_upload(imxrt):
     return load(f"{MODULE}.ota_upload", PACKAGE_DIR / "ota_upload.py")
+
+
+@pytest.fixture(scope="session")
+def pwm_output(imxrt):
+    return load(f"{MODULE}.output", PACKAGE_DIR / "output.py")
