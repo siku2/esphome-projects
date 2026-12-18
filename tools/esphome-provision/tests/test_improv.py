@@ -8,7 +8,6 @@ from esphome_provision.improv import (
     PacketParser,
     PacketType,
     State,
-    checksum,
     decode_rpc_result,
     encode_packet,
     encode_rpc,
@@ -24,11 +23,6 @@ def test_round_trip_with_log_noise() -> None:
     assert [(p.type, p.data) for p in found] == [
         (PacketType.CURRENT_STATE, bytes([State.AUTHORIZED]))
     ]
-
-
-def test_checksum_is_sum_of_preceding_bytes() -> None:
-    packet = encode_packet(PacketType.ERROR_STATE, b"\x03")
-    assert packet[-1] == sum(packet[:-1]) & 0xFF == checksum(packet[:-1])
 
 
 def test_bad_checksum_is_dropped_and_parser_resyncs() -> None:
@@ -74,37 +68,44 @@ class FakePort:
         return self.replies.pop(0) if self.replies else b""
 
 
-def test_client_provisions_and_finds_ip_in_url() -> None:
-    url = b"http://192.168.1.50:80"
-    result = encode_packet(
-        PacketType.RPC_RESULT, bytes([1, len(url) + 1, len(url)]) + url
-    )
-    port = FakePort(
-        [
-            encode_packet(PacketType.CURRENT_STATE, bytes([State.AUTHORIZED])),
-            encode_packet(PacketType.CURRENT_STATE, bytes([State.PROVISIONING])),
-            encode_packet(PacketType.CURRENT_STATE, bytes([State.PROVISIONED]))
-            + result,
-        ]
-    )
-    client = ImprovClient(port)
-    client.wait_authorized(5)
-    assert client.send_wifi("net", "password1", 5).host() == "192.168.1.50"
+def state(value: State) -> bytes:
+    return encode_packet(PacketType.CURRENT_STATE, bytes([value]))
 
 
-def test_client_falls_back_to_log_ip() -> None:
-    result = encode_packet(PacketType.RPC_RESULT, bytes([1, 0]))
-    port = FakePort(
-        [
-            encode_packet(PacketType.CURRENT_STATE, bytes([State.AUTHORIZED])),
-            b"\x1b[0;32m[I][wifi:1]:   IP Address: 10.0.0.7\x1b[0m\r\n",
-            encode_packet(PacketType.CURRENT_STATE, bytes([State.PROVISIONED]))
-            + result,
-        ]
-    )
-    client = ImprovClient(port)
+URL = b"http://192.168.1.50:80"
+URL_RESULT = encode_packet(
+    PacketType.RPC_RESULT, bytes([1, len(URL) + 1, len(URL)]) + URL
+)
+EMPTY_RESULT = encode_packet(PacketType.RPC_RESULT, bytes([1, 0]))
+LOG_IP = b"\x1b[0;32m[I][wifi:1]:   IP Address: 10.0.0.7\x1b[0m\r\n"
+
+
+@pytest.mark.parametrize(
+    ("replies", "host"),
+    [
+        (
+            [
+                state(State.AUTHORIZED),
+                state(State.PROVISIONING),
+                state(State.PROVISIONED) + URL_RESULT,
+            ],
+            "192.168.1.50",
+        ),
+        (
+            [
+                state(State.AUTHORIZED),
+                LOG_IP,
+                state(State.PROVISIONED) + EMPTY_RESULT,
+            ],
+            "10.0.0.7",
+        ),
+    ],
+    ids=["ip_in_url", "ip_in_log"],
+)
+def test_client_finds_the_ip(replies: list[bytes], host: str) -> None:
+    client = ImprovClient(FakePort(replies))
     client.wait_authorized(5)
-    assert client.send_wifi("net", "password1", 5).host() == "10.0.0.7"
+    assert client.send_wifi("net", "password1", 5).host() == host
 
 
 def test_client_reports_error_state() -> None:

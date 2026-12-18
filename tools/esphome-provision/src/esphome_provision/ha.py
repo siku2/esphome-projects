@@ -3,6 +3,8 @@
 import argparse
 import asyncio
 import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,6 +80,50 @@ def pick_by_name(
     return entry_id, str(host)
 
 
+@asynccontextmanager
+async def open_connection(
+    url: str,
+) -> AsyncIterator[tuple[aiohttp.ClientSession, str, ha_socket.Connection]]:
+    async with aiohttp.ClientSession() as http:
+        token = await ha_auth.access_token(http, url)
+        socket = await ha_socket.connect(http, url, token)
+        try:
+            yield http, token, ha_socket.Connection(socket)
+        finally:
+            _ = await socket.close()
+
+
+async def key_by_mac(url: str, mac: str) -> tuple[str, None]:
+    async with open_connection(url) as (_, _, connection):
+        entries = await connection.call("config_entries/get", domain="esphome")
+        devices = await connection.call("config/device_registry/list")
+        key = await ha_socket.encryption_key(
+            connection, pick_entry(entries, devices, mac)
+        )
+    return require_key(key, mac), None
+
+
+async def key_by_name(url: str, name: str) -> tuple[str, str]:
+    async with open_connection(url) as (http, token, connection):
+        entries = await connection.call("config_entries/get", domain="esphome")
+        ids = [str(e["entry_id"]) for e in entries]
+        data = await asyncio.gather(
+            *(ha_socket.diagnostics(http, url, token, i) for i in ids)
+        )
+        entry_id, host = pick_by_name(list(zip(ids, data)), name)
+        print(f"{name} is at {host}")
+        key = await ha_socket.encryption_key(connection, entry_id)
+    return require_key(key, name), host
+
+
+def require_key(key: str | None, who: str) -> str:
+    if not key:
+        raise ProvisionError(
+            f"The Home Assistant entry for {who} has no encryption key"
+        )
+    return key
+
+
 async def lookup_key(
     url: str, mac: str | None, host: str | None, name: str | None
 ) -> tuple[str, str | None]:
@@ -85,36 +131,13 @@ async def lookup_key(
     if mac is None and host is not None:
         device, mac = await api.discover(host)
         print(f"The device at {host} is {device} with MAC {mac}")
-    if mac is None and name is None:
-        raise ProvisionError(
-            "Need a MAC, a host or a name to find the device in Home Assistant"
-        )
-    async with aiohttp.ClientSession() as http:
-        token = await ha_auth.access_token(http, url)
-        socket = await ha_socket.connect(http, url, token)
-        try:
-            connection = ha_socket.Connection(socket)
-            entries = await ha_socket.esphome_entries(connection)
-            found_host = None
-            if mac is not None:
-                devices = await ha_socket.devices(connection)
-                entry_id = pick_entry(entries, devices, mac)
-            else:
-                assert name is not None
-                ids = [str(e["entry_id"]) for e in entries]
-                data = await asyncio.gather(
-                    *(ha_socket.diagnostics(http, url, token, i) for i in ids)
-                )
-                entry_id, found_host = pick_by_name(list(zip(ids, data)), name)
-                print(f"{name} is at {found_host}")
-            key = await ha_socket.encryption_key(connection, entry_id)
-        finally:
-            _ = await socket.close()
-    if not key:
-        raise ProvisionError(
-            f"The Home Assistant entry for {mac or name} has no encryption key"
-        )
-    return key, found_host
+    if mac is not None:
+        return await key_by_mac(url, mac)
+    if name is not None:
+        return await key_by_name(url, name)
+    raise ProvisionError(
+        "Need a MAC, a host or a name to find the device in Home Assistant"
+    )
 
 
 def resolve_credentials(
@@ -134,6 +157,55 @@ def resolve_credentials(
         key, found_host = asyncio.run(lookup_key(url, mac, host, name))
         return Credentials(key, FROM_HA, found_host or host)
     return None
+
+
+def find_credentials(
+    args: argparse.Namespace,
+    command: str,
+    *,
+    name: str | None = None,
+    fallback: Callable[[], Credentials | None] = lambda: None,
+    hint: str = "",
+) -> tuple[str, str]:
+    """Return the host and key of the device named by the connection options."""
+    credentials = (
+        resolve_credentials(
+            args.api_key,
+            ha_url(args.ha_url),
+            host=args.host,
+            name=name,
+        )
+        or fallback()
+    )
+    if credentials is None:
+        raise ProvisionError(
+            f"No API key, pass --api-key, set {KEY_ENV} or give --ha-url "
+            + f"(or set {URL_ENV}) to read it from Home Assistant{hint}"
+        )
+    host = credentials.host or args.host
+    if not host:
+        raise ProvisionError(
+            f"{command} needs --host unless the key comes from Home Assistant"
+        )
+    print(f"API key from {credentials.source}")
+    api.quiet_api_logging()
+    return host, credentials.key
+
+
+def add_connection_arguments(
+    parser: argparse.ArgumentParser, *, host_required: bool = False
+) -> None:
+    _ = parser.add_argument(
+        "--host",
+        required=host_required,
+        help="Address of the device"
+        if host_required
+        else "Device address. Defaults to the host in Home Assistant",
+    )
+    _ = parser.add_argument(
+        "--api-key", help=f"Noise key of the device. Defaults to {KEY_ENV}"
+    )
+    add_argument(parser)
 
 
 def add_argument(parser: argparse.ArgumentParser) -> None:

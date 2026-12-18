@@ -307,7 +307,6 @@ async def run_action(
     *,
     log_tag: str | None = None,
 ) -> None:
-    """Call an action and wait until the device restarts."""
 
     async def prepare() -> tuple[Session, UserService]:
         session = await factory()
@@ -349,55 +348,41 @@ async def with_session(
     return await retry_dropped(step)
 
 
-async def set_switch(factory: SessionFactory, names: set[str], value: bool) -> None:
+ENTITY_KINDS: dict[type[EntityInfo], tuple[str, type[EntityState], str]] = {
+    SwitchInfo: ("switch", SwitchState, "switch_command"),
+    TextInfo: ("text entity", TextState, "text_command"),
+}
+
+
+async def set_entity(
+    factory: SessionFactory, kind: type[EntityInfo], names: set[str], value: bool | str
+) -> None:
+    what, _, command = ENTITY_KINDS[kind]
+
     async def operation(session: Session) -> None:
         entities, _ = await session.entities()
-        key = find_entity(entities, SwitchInfo, names, "switch").key
+        key = find_entity(entities, kind, names, what).key
         session.subscribe(dump_config=False)
-        session.require_client().switch_command(key, value)
+        getattr(session.require_client(), command)(key, value)
         await asyncio.sleep(1)
 
     await with_session(factory, operation)
 
 
-async def set_text(factory: SessionFactory, names: set[str], value: str) -> None:
-    async def operation(session: Session) -> None:
+async def read_entity(
+    factory: SessionFactory, kind: type[EntityInfo], names: set[str]
+) -> bool | str:
+    what, state_type, _ = ENTITY_KINDS[kind]
+
+    async def operation(session: Session) -> bool | str:
         entities, _ = await session.entities()
-        key = find_entity(entities, TextInfo, names, "text entity").key
-        session.subscribe(dump_config=False)
-        session.require_client().text_command(key, value)
-        await asyncio.sleep(1)
-
-    await with_session(factory, operation)
-
-
-async def read_switch(factory: SessionFactory, names: set[str]) -> bool:
-    async def operation(session: Session) -> bool:
-        entities, _ = await session.entities()
-        key = find_entity(entities, SwitchInfo, names, "switch").key
+        key = find_entity(entities, kind, names, what).key
         session.subscribe(dump_config=False)
         await session.wait_until(
-            lambda: isinstance(session.states.get(key), SwitchState),
+            lambda: isinstance(session.states.get(key), state_type),
             15,
-            "the switch state",
+            f"the {what} state",
         )
-        state = session.states[key]
-        assert isinstance(state, SwitchState)
-        return state.state
-
-    return await with_session(factory, operation)
-
-
-async def read_text(factory: SessionFactory, names: set[str]) -> str:
-    async def operation(session: Session) -> str:
-        entities, _ = await session.entities()
-        key = find_entity(entities, TextInfo, names, "text entity").key
-        session.subscribe(dump_config=False)
-        await session.wait_until(
-            lambda: isinstance(session.states.get(key), TextState), 15, "the text state"
-        )
-        state = session.states[key]
-        assert isinstance(state, TextState)
-        return state.state
+        return session.states[key].state  # pyright: ignore[reportAttributeAccessIssue]
 
     return await with_session(factory, operation)

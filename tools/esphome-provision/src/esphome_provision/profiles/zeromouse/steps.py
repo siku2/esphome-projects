@@ -5,7 +5,12 @@ import asyncio
 import re
 from dataclasses import dataclass
 
-from aioesphomeapi import BinarySensorInfo, BinarySensorState
+from aioesphomeapi import (
+    BinarySensorInfo,
+    BinarySensorState,
+    SwitchInfo,
+    TextInfo,
+)
 from aioesphomeapi.client import ExecuteServiceDataType
 
 from esphome_provision import api
@@ -70,47 +75,54 @@ def cloud_connected_logged(session: Session) -> bool:
     return any(CLOUD_CONNECTED_LINE.search(line) for line in session.lines)
 
 
+async def wait_dump_flags(session: Session, labels: tuple[str, ...]) -> None:
+    session.subscribe(dump_config=True)
+    for label in labels:
+        await session.wait_until(
+            lambda label=label: dump_value(session, label) is not None, 30, label
+        )
+        if dump_value(session, label) != "YES":
+            raise ProvisionError(f"The device reports {label}: NO after provisioning")
+
+
+async def wait_cloud_connected(
+    session: Session, sensor_key: int, timeout: float
+) -> None:
+    def is_connected() -> bool:
+        state = session.states.get(sensor_key)
+        return cloud_connected_logged(session) or (
+            isinstance(state, BinarySensorState) and state.state is True
+        )
+
+    await session.wait_until(is_connected, timeout, "the AWS IoT connection")
+
+
 async def wait_ready(
-    factory: SessionFactory,
-    *,
-    cloud: bool,
-    s3: bool,
-    connected: bool,
-    connected_names: set[str],
-    timeout: float = 150,
+    factory: SessionFactory, *, s3: bool, timeout: float = 150
 ) -> None:
     """Reconnect after a restart and check the provisioning state from dump_config."""
+    labels = ("Cloud credentials", "S3 credentials") if s3 else ("Cloud credentials",)
 
     async def check(session: Session) -> None:
         entities, _ = await session.entities()
-        sensor_key: int | None = None
-        if connected:
-            sensor_key = api.find_entity(
-                entities, BinarySensorInfo, connected_names, "binary sensor"
-            ).key
-        session.subscribe(dump_config=True)
-        for label, wanted in (("Cloud credentials", cloud), ("S3 credentials", s3)):
-            if wanted:
-                await session.wait_until(
-                    lambda label=label: dump_value(session, label) is not None,
-                    30,
-                    label,
-                )
-                if dump_value(session, label) != "YES":
-                    raise ProvisionError(
-                        f"The device reports {label}: NO after provisioning"
-                    )
-
-        def is_connected() -> bool:
-            state = session.states.get(sensor_key) if sensor_key is not None else None
-            return cloud_connected_logged(session) or (
-                isinstance(state, BinarySensorState) and state.state is True
-            )
-
-        if connected:
-            await session.wait_until(is_connected, timeout, "the AWS IoT connection")
+        sensor_key = api.find_entity(
+            entities,
+            BinarySensorInfo,
+            entity_names("cloud_connected"),
+            "binary sensor",
+        ).key
+        await wait_dump_flags(session, labels)
+        await wait_cloud_connected(session, sensor_key, timeout)
 
     await api.with_session(factory, check, timeout)
+
+
+async def run_action_and_wait(
+    factory: SessionFactory, action: str, values: ExecuteServiceDataType, *, s3: bool
+) -> None:
+    await api.run_action(factory, action, values, log_tag=LOG_TAG)
+    print("  device restarting")
+    await wait_ready(factory, s3=s3)
 
 
 async def turn_observe_switches_off(factory: SessionFactory) -> None:
@@ -118,8 +130,8 @@ async def turn_observe_switches_off(factory: SessionFactory) -> None:
     for key, label in OBSERVE_SWITCHES:
         names = entity_names(key)
         print(f"Turning {label} off")
-        await api.set_switch(factory, names, False)
-        if await api.read_switch(factory, names):
+        await api.set_entity(factory, SwitchInfo, names, False)
+        if await api.read_entity(factory, SwitchInfo, names):
             raise ProvisionError(f"The {key} switch is still on")
         print(f"  {label} is off")
 
@@ -127,7 +139,7 @@ async def turn_observe_switches_off(factory: SessionFactory) -> None:
 async def check_observe_switches_stay_off(factory: SessionFactory) -> None:
     await asyncio.sleep(OBSERVE_SETTLE_S)
     for key, _ in OBSERVE_SWITCHES:
-        if await api.read_switch(factory, entity_names(key)):
+        if await api.read_entity(factory, SwitchInfo, entity_names(key)):
             raise ProvisionError(
                 f"The {key} switch turned on again after the cloud connected"
             )
@@ -139,31 +151,18 @@ async def check_observe_switches_stay_off(factory: SessionFactory) -> None:
 async def provision(
     factory: SessionFactory, context: Context, args: argparse.Namespace
 ) -> None:
-    connected_names = entity_names("cloud_connected")
     if args.observe_only:
         await turn_observe_switches_off(factory)
     print("Carrying over the stock settings")
     await apply_stock_settings(factory, context.settings)
     print("Provisioning the cloud credentials")
-    await api.run_action(
-        factory, "provision_cloud", cloud_values(context.identity), log_tag=LOG_TAG
-    )
-    print("  device restarting")
-    await wait_ready(
-        factory, cloud=True, s3=False, connected=True, connected_names=connected_names
+    await run_action_and_wait(
+        factory, "provision_cloud", cloud_values(context.identity), s3=False
     )
     print("  cloud credentials stored and AWS IoT connected")
     if context.s3 is not None:
         print("Provisioning the S3 credentials")
-        await api.run_action(factory, "provision_s3", context.s3, log_tag=LOG_TAG)
-        print("  device restarting")
-        await wait_ready(
-            factory,
-            cloud=True,
-            s3=True,
-            connected=True,
-            connected_names=connected_names,
-        )
+        await run_action_and_wait(factory, "provision_s3", context.s3, s3=True)
         print("  S3 credentials stored")
     else:
         print(
@@ -175,8 +174,8 @@ async def provision(
             ("s3_bucket", args.s3_bucket),
         ):
             names = entity_names(key)
-            await api.set_text(factory, names, value)
-            if await api.read_text(factory, names) != value:
+            await api.set_entity(factory, TextInfo, names, value)
+            if await api.read_entity(factory, TextInfo, names) != value:
                 raise ProvisionError(f"The {key} setting was not stored")
             print(f"  {key} set")
     if args.observe_only:
