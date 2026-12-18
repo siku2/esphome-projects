@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wraps smp_serial.py (MCUboot serial recovery) and smpmgr (app over UDP).
+# Wraps smp_serial.py (MCUboot serial recovery) and smpmgr (mcumgr firmware over UDP).
 set -eu
 
 here=$(dirname "$0")
@@ -16,7 +16,8 @@ usage: ota.sh serial PORT echo|list|reset
        ota.sh udp IP upgrade IMAGE
 
 serial: hold the button, reset the hub, then run the command.
-udp: needs smpmgr (nix develop .#zephyr). The app listens on port 1337.
+udp: only for firmware that still has mcumgr. Newer firmware uses the ESPHome OTA.
+     Needs smpmgr (nix develop .#zephyr-sureflap-hub). The app listens on port 1337.
 upgrade: upload, mark for test and reset in one step.
 EOF
 	exit 2

@@ -1,6 +1,4 @@
-import socket
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -197,62 +195,32 @@ def test_generate_cmake_lists(framework):
     assert written == {Path("/b/zephyr/CMakeLists.txt"): CMAKE_LISTS}
 
 
-def _reply(**image_fields):
-    image = SimpleNamespace(
-        hash=b"h", pending=False, permanent=False, confirmed=False, **image_fields
-    )
-    return image, SimpleNamespace(images=[image])
-
-
-def test_marked_for_test_accepts_pending(ota_upload):
-    image, reply = _reply()
-    image.pending = True
-    ota_upload.check_marked_for_test(reply, b"h", "dev")
-
-
-def test_marked_for_test_rejects_not_pending(ota_upload):
-    _, reply = _reply()
-    with pytest.raises(EsphomeError):
-        ota_upload.check_marked_for_test(reply, b"h", "dev")
-
-
-def test_marked_for_test_rejects_permanent(ota_upload):
-    image, reply = _reply()
-    image.pending = True
-    image.permanent = True
-    with pytest.raises(EsphomeError):
-        ota_upload.check_marked_for_test(reply, b"h", "dev")
-
-
-def test_marked_for_test_rejects_missing_image(ota_upload):
-    _, reply = _reply()
-    with pytest.raises(EsphomeError):
-        ota_upload.check_marked_for_test(reply, b"other", "dev")
-
-
-def test_resolve_hosts_keeps_ipv4_only(ota_upload):
-    resolved = [
-        (socket.AF_INET6, 0, 0, "", ("fe80::1", 1337, 0, 0)),
-        (socket.AF_INET, 0, 0, "", ("192.168.1.5", 1337)),
-        (socket.AF_INET, 0, 0, "", ("192.168.1.5", 1337)),
-    ]
-    with patch.object(ota_upload, "resolve_ip_address", return_value=resolved):
-        assert ota_upload.resolve_hosts("hub.local") == ["192.168.1.5"]
-
-
-def test_resolve_hosts_without_ipv4_fails(ota_upload):
-    resolved = [(socket.AF_INET6, 0, 0, "", ("fe80::1", 1337, 0, 0))]
+def test_ota_options_for_esphome_platform(imxrt):
     with (
-        patch.object(ota_upload, "resolve_ip_address", return_value=resolved),
-        pytest.raises(EsphomeError),
+        patch.object(CORE, "config", {"ota": [{"platform": "esphome"}]}),
+        patch.object(imxrt, "zephyr_add_prj_conf") as add,
     ):
-        ota_upload.resolve_hosts("hub.local")
+        imxrt._ota_to_code()
+    assert {call.args[0] for call in add.call_args_list} == {
+        "FLASH",
+        "FLASH_MAP",
+        "STREAM_FLASH",
+        "IMG_ERASE_PROGRESSIVELY",
+        "PSA_CRYPTO",
+        "MBEDTLS",
+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
+        "PSA_WANT_ALG_MD5",
+        "PSA_WANT_ALG_SHA_256",
+    }
 
 
-def test_has_network_ota(imxrt):
-    assert imxrt.has_network_ota({"ota": [{"platform": "imxrt"}]})
-    assert not imxrt.has_network_ota({"ota": [{"platform": "esphome"}]})
-    assert not imxrt.has_network_ota({})
+def test_no_ota_options_without_esphome_platform(imxrt):
+    with (
+        patch.object(CORE, "config", {}),
+        patch.object(imxrt, "zephyr_add_prj_conf") as add,
+    ):
+        imxrt._ota_to_code()
+    add.assert_not_called()
 
 
 def test_revert_must_follow_confirm(imxrt):

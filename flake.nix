@@ -58,7 +58,7 @@
               ./components/imxrt/patches/logger-imxrt.patch
               ./components/imxrt/patches/debug-imxrt.patch
               ./components/imxrt/patches/ethernet-zephyr.patch
-              ./components/imxrt/patches/zephyr-mcumgr-ota.patch
+              ./components/imxrt/patches/ota-zephyr.patch
             ];
           });
           # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.
@@ -167,6 +167,14 @@
               fetchZephyr "picolibc" "01254932e8e81085817ed61fd858648584ffe37c"
                 "sha256-fnqYMlO7u0h8ERUxDarnaEBuQCaZOeSPeG1rcCxLy3o="
             } $out/picolibc
+            cp -rs ${
+              fetchZephyr "mbedtls" "c43f34b93797e81fd0257c30004dcd0ae332ae51"
+                "sha256-jUvtMDot7/Y8geDqNkoNRcaveWLPV8dGslwlCfAOqNk="
+            } $out/mbedtls
+            cp -rs ${
+              fetchZephyr "tf-psa-crypto" "765af96a20a2b408474dcd950372ba9af4d26b62"
+                "sha256-/TE5i1wocpwhiKsn1wdtCYhJYusJWrcWiQA7bng0+hs="
+            } $out/tf-psa-crypto
             cp -rs ${hubMcubootSrc} $out/mcuboot
             cp -rs ${
               fetchZephyr "zcbor" "9164bd18dcd88ff9d9ef98279501fc1093571017"
@@ -184,6 +192,8 @@
                 "cmsis"
                 "cmsis_6"
                 "picolibc"
+                "mbedtls"
+                "tf-psa-crypto"
                 "mcuboot"
                 "zcbor"
               ]

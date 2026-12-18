@@ -125,7 +125,6 @@ async def to_code(config: ConfigType) -> None:
     cg.add_define("ESPHOME_VARIANT", config[CONF_VARIANT].upper())
     cg.add_define("ESPHOME_MANUFACTURER", "NXP")
     cg.add_define("USE_BOOTLOADER_MCUBOOT")
-    cg.add_define("USE_OTA_CONFIRM_POLICY")
     cg.add_define("ESPHOME_THREAD_MULTI_ATOMICS")
 
     zephyr_setup_preferences()
@@ -153,7 +152,7 @@ async def to_code(config: ConfigType) -> None:
     # ESPHome keeps IP addresses as in6_addr on Zephyr, so IPv6 stays on in the stack
     for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
         zephyr_add_prj_conf(option, True)
-    # DHCP, DNS, mDNS and mcumgr hold contexts too. Each API client needs one more.
+    # DHCP, DNS, mDNS and the OTA listener hold contexts too. Each API client needs one more.
     zephyr_add_prj_conf("NET_MAX_CONTEXTS", 12)
     zephyr_add_prj_conf("NET_MAX_CONN", 8)
     zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
@@ -171,6 +170,7 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("BOOT_BANNER", False, False)
 
     _mdns_to_code()
+    _ota_to_code()
     CORE.add_job(_component_to_code, config)
 
 
@@ -239,6 +239,24 @@ def _mdns_to_code() -> None:
         zephyr_add_prj_conf(option, True)
 
 
+def _ota_to_code() -> None:
+    """The ESPHome OTA backend writes the new image to the secondary slot."""
+    if not any(ota.get("platform") == "esphome" for ota in CORE.config.get("ota", [])):
+        return
+    for option in (
+        "FLASH",
+        "FLASH_MAP",
+        "STREAM_FLASH",
+        "IMG_ERASE_PROGRESSIVELY",
+        "PSA_CRYPTO",
+        "MBEDTLS",
+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
+        "PSA_WANT_ALG_MD5",
+        "PSA_WANT_ALG_SHA_256",
+    ):
+        zephyr_add_prj_conf(option, True)
+
+
 def rename_options(prj_conf: dict[str, Any]) -> dict[str, Any]:
     return {RENAMED_OPTIONS.get(name, name): value for name, value in prj_conf.items()}
 
@@ -254,13 +272,3 @@ def copy_files() -> None:
 def run_compile(args, config: ConfigType) -> bool:
     framework.compile_firmware(config[DOMAIN])
     return True
-
-
-def upload_program(config: ConfigType, args, host: str) -> bool:
-    from .ota_upload import upload
-
-    return upload(config, args, host)
-
-
-def has_network_ota(config: ConfigType) -> bool:
-    return any(ota.get("platform") == DOMAIN for ota in config.get("ota", []))

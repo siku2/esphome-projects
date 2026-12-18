@@ -27,7 +27,7 @@ socket:
   implementation: bsd_sockets
 
 ota:
-  - platform: imxrt
+  - platform: esphome
 
 sensor:
   - platform: uptime

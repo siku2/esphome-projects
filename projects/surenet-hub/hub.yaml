@@ -24,12 +24,34 @@ socket:
   implementation: "bsd_sockets"
 
 api:
+  on_client_connected:
+  - script.execute: "hub_update_ota_password"
   listen_backlog: 4
   max_connections: 4
   max_send_queue: 8
 
 ota:
-- platform: "imxrt"
+- id: "hub_ota"
+  platform: "esphome"
+  password: ""
+
+esphome:
+  on_boot:
+  - priority: -100
+    then:
+    - script.execute: "hub_update_ota_password"
+
+script:
+# Plaintext uploads need the API key as password. Without a key they are open like the API.
+- id: "hub_update_ota_password"
+  then:
+  - lambda: !lambda |-
+      noise::psk_t psk;
+      if (api::load_saved_noise_psk(psk)) {
+        id(hub_ota).set_auth_password(format_hex(psk.data(), psk.size()));
+      } else {
+        id(hub_ota).set_auth_password("");
+      }
 
 time:
 - id: !extend "base_homeassistant_time"
