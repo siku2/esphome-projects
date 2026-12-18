@@ -7,8 +7,8 @@ run with more videos only decodes the new ones.
 import json
 from pathlib import Path
 
-from voxel_cloud.calibrate import decode, imu, solve
-from voxel_cloud.positions import Positions
+from bean.voxel_cloud.calibrate import decode, imu, solve
+from bean.voxel_cloud.positions import Positions
 
 CACHE_VERSION = 2
 

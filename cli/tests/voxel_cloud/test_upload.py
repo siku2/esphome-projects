@@ -1,4 +1,4 @@
-from voxel_cloud import upload
+from bean.voxel_cloud import upload
 
 
 def test_chunks_split_runs_and_size_in_millimeters() -> None:

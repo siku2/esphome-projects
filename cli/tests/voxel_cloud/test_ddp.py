@@ -1,4 +1,4 @@
-from voxel_cloud import ddp
+from bean.voxel_cloud import ddp
 
 
 def packet(offset: int, data: bytes, push: bool, timecode: bool = False) -> bytes:

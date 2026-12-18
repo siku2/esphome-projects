@@ -7,7 +7,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from voxel_cloud import ddp, positions
+from bean.voxel_cloud import ddp, positions
 
 FRAME_INTERVAL_S = 1 / 60
 

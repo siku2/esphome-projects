@@ -16,17 +16,24 @@ import os
 import sys
 from pathlib import Path
 
-from voxel_cloud import positions, upload, viewer
+from bean.voxel_cloud import positions, upload, viewer
 
 KEY_ENV = "VOXEL_CLOUD_API_KEY"
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="voxel-cloud",
+PROG = "bean voxel-cloud"
+
+
+def add_command(
+    subparsers: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    parser = subparsers.add_parser(
+        "voxel-cloud",
+        help="Calibrate and preview volumetric LED strips",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.set_defaults(run=run)
     sub = parser.add_subparsers(dest="command", required=True)
     cal = sub.add_parser("calibrate", help="find the LED positions from videos")
     cal.add_argument("videos", type=Path, nargs="+", help="calibration videos")
@@ -75,13 +82,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         help="LEDs to fill in (default: up to the last known one)",
     )
-    return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> None:
-    args = parse_args(argv)
+def run(args: argparse.Namespace) -> int:
     if args.command == "calibrate":
-        from voxel_cloud.calibrate import calibrate
+        from bean.voxel_cloud.calibrate import calibrate
 
         try:
             found = calibrate(
@@ -92,7 +97,8 @@ def main(argv: list[str] | None = None) -> None:
                 lambda msg: print(msg, flush=True),
             )
         except (OSError, ValueError) as err:
-            sys.exit(f"voxel-cloud: error: {err}")
+            print(f"{PROG}: error: {err}", file=sys.stderr)
+            return 1
         args.output.write_text(
             json.dumps(
                 {"max_spacing_m": args.spacing, "positions": positions.to_json(found)}
@@ -108,7 +114,8 @@ def main(argv: list[str] | None = None) -> None:
         except KeyboardInterrupt:
             pass
         except OSError as err:
-            sys.exit(f"voxel-cloud: error: {err}")
+            print(f"{PROG}: error: {err}", file=sys.stderr)
+            return 1
     elif args.command == "upload":
         known = positions.load(args.positions)
         count = (
@@ -118,7 +125,9 @@ def main(argv: list[str] | None = None) -> None:
         try:
             asyncio.run(upload.upload(args.host, args.port, args.api_key, filled))
         except (upload.UploadError, OSError) as err:
-            sys.exit(f"voxel-cloud: error: {err}")
+            print(f"{PROG}: error: {err}", file=sys.stderr)
+            return 1
         print(
             f"Uploaded {len(filled)} positions, {len(filled) - len(known)} of them filled in"
         )
+    return 0

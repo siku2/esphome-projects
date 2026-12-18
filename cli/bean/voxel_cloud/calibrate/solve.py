@@ -6,6 +6,7 @@ neighbors equals the LED spacing.
 """
 
 import itertools
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -13,9 +14,9 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.sparse import lil_matrix
 
-from voxel_cloud.calibrate.decode import Hold, Log, Video
-from voxel_cloud.calibrate.imu import HoldImu
-from voxel_cloud.positions import Positions
+from bean.voxel_cloud.calibrate.decode import Hold, Log, Video
+from bean.voxel_cloud.calibrate.imu import HoldImu
+from bean.voxel_cloud.positions import Positions
 
 MIN_CORR, MIN_MARGIN = 0.7, 0.15
 WEAK_CORR, WEAK_MARGIN = 0.35, 0.03
@@ -84,7 +85,7 @@ def triangulate(
     if len(rows) < 4:
         return None
     x = np.linalg.svd(np.array(rows))[2][-1]
-    return x[:3] / x[3]
+    return np.asarray(x[:3] / x[3])
 
 
 def initial_pair(views: list[View], f: float, log: Log) -> dict[int, Pose]:
@@ -150,7 +151,7 @@ def bundle_adjust(
         pts = x[1 + 6 * nc :].reshape(npt, 3)
         rot = np.stack([cv2.Rodrigues(c[:3])[0] for c in cam])
         pc = np.einsum("nij,nj->ni", rot[oc], pts[op]) + cam[oc, 3:]
-        return (x[0] * pc[:, :2] / pc[:, 2:3] + ocenter - ox).ravel()
+        return np.asarray(x[0] * pc[:, :2] / pc[:, 2:3] + ocenter - ox).ravel()
 
     sp = lil_matrix((2 * len(obs), len(x0)), dtype=int)
     for k, (c, p) in enumerate(zip(oc, op)):
@@ -288,12 +289,16 @@ def place_on_rays(
                 rays.append((-rot.T @ t, d / np.linalg.norm(d)))
         lo = max((k for k in known if k < i), default=None)
         hi = min((k for k in known if k > i), default=None)
-        if not rays or (lo is None and hi is None):
+        if not rays:
             continue
-        if lo is None or hi is None:
-            target = points[lo if hi is None else hi]
-        else:
+        if lo is not None and hi is not None:
             target = points[lo] + (points[hi] - points[lo]) * (i - lo) / (hi - lo)
+        elif lo is not None:
+            target = points[lo]
+        elif hi is not None:
+            target = points[hi]
+        else:
+            continue
         a = 0.01 * np.eye(3)
         b = 0.01 * target
         for c, d in rays:
@@ -338,9 +343,9 @@ def gravity_up(
     views: list[View], poses: dict[int, Pose], log: Log
 ) -> np.ndarray | None:
     ups = [
-        rotation(poses[v]).T @ views[v].imu.up
+        rotation(poses[v]).T @ imu.up
         for v in poses
-        if views[v].imu is not None
+        if (imu := views[v].imu) is not None
     ]
     if not ups:
         return None
@@ -368,14 +373,16 @@ def fit_field(
         a[3 * k : 3 * k + 3, :3] = rotation(poses[v])
         n = videos.index(views[v].video)
         a[3 * k : 3 * k + 3, 3 + 3 * n : 6 + 3 * n] = np.eye(3)
-        b[3 * k : 3 * k + 3] = views[v].imu.magnetic
+        imu = views[v].imu
+        assert imu is not None
+        b[3 * k : 3 * k + 3] = imu.magnetic
     x, *_ = np.linalg.lstsq(a, b, rcond=None)
     return x[:3], np.linalg.norm((a @ x - b).reshape(-1, 3), axis=1)
 
 
 def horizontal(v: np.ndarray, z: np.ndarray) -> np.ndarray:
     h = v - z * (v @ z)
-    return h / np.linalg.norm(h)
+    return np.asarray(h / np.linalg.norm(h))
 
 
 def magnetic_north(
@@ -417,7 +424,7 @@ def world_frame(views: list[View], poses: dict[int, Pose], log: Log) -> np.ndarr
 
 def solve(
     videos: list[Video],
-    imus: list[list[HoldImu] | None],
+    imus: Sequence[list[HoldImu] | None],
     num_leds: int,
     spacing: float,
     log: Log,

@@ -3,7 +3,7 @@
 from aioesphomeapi.client import APIClient
 from aioesphomeapi.model import UserService
 
-from voxel_cloud.positions import Positions
+from bean.voxel_cloud.positions import Positions
 
 CHUNK = 100
 

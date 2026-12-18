@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from voxel_cloud.calibrate import decode, imu, pattern, solve
+from bean.voxel_cloud.calibrate import decode, imu, pattern, solve
 
 W, H, F = 1920, 1080, 1400.0
 SPACING = 0.03

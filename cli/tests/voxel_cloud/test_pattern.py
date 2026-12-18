@@ -1,6 +1,6 @@
 import numpy as np
 
-from voxel_cloud.calibrate import pattern
+from bean.voxel_cloud.calibrate import pattern
 
 
 def slots(index: int) -> str:

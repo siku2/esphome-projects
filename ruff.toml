@@ -1,5 +1,5 @@
 extend-exclude = [".ruff_cache"]
-src = [".", "cli", "tools/voxel-cloud/src"]
+src = [".", "cli"]
 # Otherwise a path named on the command line is linted even when excluded.
 force-exclude = true
 

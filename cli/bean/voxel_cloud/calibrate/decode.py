@@ -14,7 +14,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from voxel_cloud.calibrate import pattern
+from bean.voxel_cloud.calibrate import pattern
 
 MOTION_SCALE = 4
 HOLD_MIN_S = 4.0
@@ -62,7 +62,7 @@ def display_up(path: Path) -> tuple[float, float]:
     for k in range(4):
         if np.array_equal(np.rot90(raw, k), shown):
             h, w = raw.shape[:2]
-            coords = np.rot90(np.dstack(np.mgrid[0:h, 0:w]), k)
+            coords = np.rot90(np.dstack(tuple(np.mgrid[0:h, 0:w])), k)
             top, bottom = (
                 coords[0, coords.shape[1] // 2],
                 coords[-1, coords.shape[1] // 2],
@@ -137,15 +137,17 @@ def ecc_image(gray: np.ndarray) -> np.ndarray:
 def align(grays: list[np.ndarray]) -> tuple[list[np.ndarray], int]:
     """Homographies from the first frame to every frame, and the number of failed fits."""
     ref = ecc_image(grays[0])
-    warp = np.eye(3, dtype=np.float32)
+    warp: np.ndarray = np.eye(3, dtype=np.float32)
+    mask = np.ones(ref.shape, np.uint8)
     scale = np.diag([1 / ECC_SCALE, 1 / ECC_SCALE, 1.0])
     crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 50, 1e-5)
     homs, fails = [], 0
     for g in grays:
         try:
-            _, warp = cv2.findTransformECC(
-                ref, ecc_image(g), warp, cv2.MOTION_HOMOGRAPHY, crit, None, 1
+            _, fit = cv2.findTransformECC(
+                ref, ecc_image(g), warp, cv2.MOTION_HOMOGRAPHY, crit, mask, 1
             )
+            warp = np.asarray(fit)
         except cv2.error:
             fails += 1
         homs.append(scale @ warp.astype(np.float64) @ np.linalg.inv(scale))
@@ -182,7 +184,7 @@ def bilinear(img: np.ndarray, xy: np.ndarray) -> np.ndarray:
     y = np.clip(xy[:, 1], 0, h - 2)
     x0, y0 = x.astype(int), y.astype(int)
     fx, fy = x - x0, y - y0
-    return (
+    return np.asarray(
         img[y0, x0] * (1 - fx) * (1 - fy)
         + img[y0, x0 + 1] * fx * (1 - fy)
         + img[y0 + 1, x0] * (1 - fx) * fy
@@ -216,7 +218,7 @@ def correlate(
     )
     v = np.where(missing, mean, values) - mean
     v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
-    return v @ templates.T / np.sqrt(pattern.CYCLE_SLOTS)
+    return np.asarray(v @ templates.T / np.sqrt(pattern.CYCLE_SLOTS))
 
 
 def fit_clock(
@@ -239,7 +241,7 @@ def fit_clock(
         for t0 in np.arange(0, cycle_s, slot_s / 5)
     )
     _, t0c, roc = best
-    return max(
+    best = max(
         best,
         *(
             (score(t0, ro), t0, ro)
@@ -247,6 +249,7 @@ def fit_clock(
             for t0 in np.arange(t0c - slot_s / 5, t0c + slot_s / 5 + 1e-6, slot_s / 25)
         ),
     )
+    return float(best[0]), float(best[1]), float(best[2])
 
 
 def decode_hold(

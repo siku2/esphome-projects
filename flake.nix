@@ -36,18 +36,11 @@
         root = ./cli;
         fileset = lib.fileset.unions [
           ./cli/pyproject.toml
+          ./cli/bean/voxel_cloud/static
           (pythonFiles ./cli)
         ];
       };
 
-      voxelCloudSrc = lib.fileset.toSource {
-        root = ./tools/voxel-cloud;
-        fileset = lib.fileset.unions [
-          ./tools/voxel-cloud/pyproject.toml
-          ./tools/voxel-cloud/src/voxel_cloud/static
-          (pythonFiles ./tools/voxel-cloud)
-        ];
-      };
 
       perSystem = lib.genAttrs systems (
         system:
@@ -117,9 +110,13 @@
             ps.cryptography
             esphomeUnwrapped
             ps.mypy
+            ps.numpy
+            ps.opencv4
             ps.pyserial
             ps.pytest
             ps.pyyaml
+            ps.scipy
+            ps.scipy-stubs
             ps.types-pyyaml
           ]);
           bean = python.pkgs.buildPythonApplication {
@@ -133,10 +130,15 @@
               python.pkgs.aiohttp
               python.pkgs.cryptography
               esphomeUnwrapped
+              python.pkgs.numpy
+              python.pkgs.opencv4
               python.pkgs.pyserial
               python.pkgs.pyyaml
+              python.pkgs.scipy
               python.pkgs.tkinter
             ];
+            # The nixpkgs OpenCV has no Python package metadata.
+            pythonRemoveDeps = [ "opencv-python" ];
             nativeCheckInputs = [
               python.pkgs.pytestCheckHook
               pkgs.git
@@ -172,25 +174,6 @@
             ];
             meta.mainProgram = "bean";
           };
-          voxelCloud = python.pkgs.buildPythonApplication {
-            pname = "voxel-cloud";
-            version = "0.1.0";
-            pyproject = true;
-            src = voxelCloudSrc;
-            build-system = [ python.pkgs.hatchling ];
-            dependencies = [
-              python.pkgs.aioesphomeapi
-              python.pkgs.aiohttp
-              python.pkgs.numpy
-              python.pkgs.opencv4
-              python.pkgs.scipy
-            ];
-            # The nixpkgs OpenCV has no Python package metadata.
-            pythonRemoveDeps = [ "opencv-python" ];
-            nativeCheckInputs = [ python.pkgs.pytestCheckHook ];
-            pythonImportsCheck = [ "voxel_cloud" ];
-            meta.mainProgram = "voxel-cloud";
-          };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
           validateConfigs = pkgs.writeShellApplication {
             name = "validate-configs";
@@ -217,12 +200,10 @@
         {
           esphome,
           bean,
-          voxelCloud,
           ...
         }:
         {
           inherit esphome bean;
-          voxel-cloud = voxelCloud;
         }
       );
 
@@ -233,7 +214,6 @@
           pythonDev,
           esphomeUnwrapped,
           bean,
-          voxelCloud,
           ...
         }:
         {
@@ -252,7 +232,6 @@
                     (pythonFiles ./components)
                     (pythonFiles ./projects)
                     (pythonFiles ./cli)
-                    (pythonFiles ./tools/voxel-cloud)
                   ];
                 };
               }
@@ -277,8 +256,6 @@
               '';
 
           inherit bean;
-
-          voxel-cloud = voxelCloud;
 
           test-grill-cook =
             pkgs.runCommand "check-test-grill-cook"
@@ -381,7 +358,6 @@
         {
           validateConfigs,
           bean,
-          voxelCloud,
           ...
         }:
         {
@@ -393,12 +369,7 @@
           bean = {
             type = "app";
             program = lib.getExe bean;
-            meta.description = "Simulate, provision and debug the ESPHome projects";
-          };
-          voxel-cloud = {
-            type = "app";
-            program = lib.getExe voxelCloud;
-            meta.description = "Calibrate and preview volumetric LED strips";
+            meta.description = "Simulate, provision, debug and calibrate the ESPHome projects";
           };
         }
       );
@@ -414,7 +385,6 @@
           validateConfigs,
           pythonDev,
           bean,
-          voxelCloud,
           ...
         }:
         {
@@ -432,7 +402,6 @@
               treefmt.config.build.wrapper
               validateConfigs
               bean
-              voxelCloud
               pkgs.esptool
               pkgs.wireshark
             ]

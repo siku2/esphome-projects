@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from voxel_cloud import positions
+from bean.voxel_cloud import positions
 
 
 def test_load_and_serialize(tmp_path: Path) -> None:
