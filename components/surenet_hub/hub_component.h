@@ -103,6 +103,7 @@ class SurenetHub : public Component, public NetworkListener {
   void on_time_sync_();
   int32_t utc_offset_() const;
   void save_counter_();
+  void hold_unknown_visit_(int64_t time);
   void record_unknown_visit_();
   void on_pet_outside_(Pet *pet);
   void restart_();
@@ -123,6 +124,7 @@ class SurenetHub : public Component, public NetworkListener {
   sensor::Sensor *unknown_visits_{nullptr};
   ESPPreferenceObject unknown_visits_pref_;
   uint32_t unknown_visit_count_{0};
+  std::optional<int64_t> unknown_pending_time_;
   std::optional<bool> prey_state_;
   bool prey_pending_{false};
   Pet *last_outside_pet_{nullptr};

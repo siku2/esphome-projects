@@ -18,6 +18,9 @@ static constexpr size_t EVENT_QUEUE_LENGTH = 64;
 static constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = 60000;
 static constexpr uint32_t STATS_PUBLISH_INTERVAL_MS = 60000;
 static constexpr uint32_t PREY_WINDOW_MS = 60000;
+// The flap often reports a garbled tag outside just before a known pet's tag is read.
+static constexpr int64_t UNKNOWN_FOLLOW_S = 10;
+static constexpr uint32_t UNKNOWN_HOLD_MS = 30000;
 static constexpr uint32_t RESTART_DELAY_MS = 1000;
 // The counter is saved at most once per interval, so a power loss can lose up to this many values.
 static constexpr uint16_t COUNTER_RESTORE_MARGIN = 64;
@@ -428,14 +431,29 @@ void SurenetHub::handle_pet_event_(const Event &event) {
       break;
     }
   }
-  if (event.side == 1 && match != nullptr)
+  if (event.side == 1 && match != nullptr) {
     this->on_pet_outside_(match);
+    if (this->unknown_pending_time_.has_value() && event.time - *this->unknown_pending_time_ <= UNKNOWN_FOLLOW_S) {
+      this->unknown_pending_time_.reset();
+      this->cancel_timeout("unknown_visit");
+    }
+  }
   if (event.action <= 1 && match != nullptr)
     match->on_movement(event.action == 1, event.time);
   else if (event.action == 2 && event.side == 0 && match != nullptr)
     match->on_hesitation();
   else if (event.action == 2 && event.side == 1 && match == nullptr)
+    this->hold_unknown_visit_(event.time);
+}
+
+void SurenetHub::hold_unknown_visit_(int64_t time) {
+  if (this->unknown_pending_time_.has_value())
     this->record_unknown_visit_();
+  this->unknown_pending_time_ = time;
+  this->set_timeout("unknown_visit", UNKNOWN_HOLD_MS, [this]() {
+    this->unknown_pending_time_.reset();
+    this->record_unknown_visit_();
+  });
 }
 
 void SurenetHub::on_pet_outside_(Pet *pet) {
