@@ -17,6 +17,7 @@ static const char *const TAG = "surenet_hub";
 static constexpr size_t EVENT_QUEUE_LENGTH = 64;
 static constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = 60000;
 static constexpr uint32_t STATS_PUBLISH_INTERVAL_MS = 60000;
+static constexpr uint32_t PREY_WINDOW_MS = 60000;
 static constexpr uint32_t RESTART_DELAY_MS = 1000;
 // The counter is saved at most once per interval, so a power loss can lose up to this many values.
 static constexpr uint16_t COUNTER_RESTORE_MARGIN = 64;
@@ -427,12 +428,40 @@ void SurenetHub::handle_pet_event_(const Event &event) {
       break;
     }
   }
+  if (event.side == 1 && match != nullptr)
+    this->on_pet_outside_(match);
   if (event.action <= 1 && match != nullptr)
     match->on_movement(event.action == 1, event.time);
   else if (event.action == 2 && event.side == 0 && match != nullptr)
     match->on_hesitation();
   else if (event.action == 2 && event.side == 1 && match == nullptr)
     this->record_unknown_visit_();
+}
+
+void SurenetHub::on_pet_outside_(Pet *pet) {
+  this->last_outside_pet_ = pet;
+  this->last_outside_at_ = millis();
+  if (this->prey_pending_) {
+    this->prey_pending_ = false;
+    this->cancel_timeout("prey_pending");
+    pet->on_prey();
+  }
+}
+
+void SurenetHub::on_prey_state(bool state) {
+  const bool edge = this->prey_state_.has_value() && !*this->prey_state_ && state;
+  this->prey_state_ = state;
+  if (!edge)
+    return;
+  if (this->last_outside_pet_ != nullptr && millis() - this->last_outside_at_ <= PREY_WINDOW_MS) {
+    this->last_outside_pet_->on_prey();
+    return;
+  }
+  this->prey_pending_ = true;
+  this->set_timeout("prey_pending", PREY_WINDOW_MS, [this]() {
+    this->prey_pending_ = false;
+    ESP_LOGW(TAG, "Prey without a cat at the flap");
+  });
 }
 
 void SurenetHub::record_unknown_visit_() {

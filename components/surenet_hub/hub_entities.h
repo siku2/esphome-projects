@@ -97,6 +97,7 @@ class Pet {
   void set_entries(sensor::Sensor *sensor) { this->entries_ = sensor; }
   void set_exits(sensor::Sensor *sensor) { this->exits_ = sensor; }
   void set_hesitations(sensor::Sensor *sensor) { this->hesitations_ = sensor; }
+  void set_prey(sensor::Sensor *sensor) { this->prey_ = sensor; }
 
   const char *name() const { return this->name_; }
   uint8_t slot() const { return this->slot_; }
@@ -109,6 +110,7 @@ class Pet {
   void set_profile_index(size_t index);
   void on_movement(bool inside, int64_t time);
   void on_hesitation();
+  void on_prey();
   void toggle();
   /// Publishes the time sensors and saves the counters now and then.
   void tick();
@@ -135,6 +137,7 @@ class Pet {
     uint32_t entries;
     uint32_t exits;
     uint32_t hesitations;
+    uint32_t prey;
   };
   void accrue_(int64_t now);
   void publish_stats_(int64_t now);
@@ -144,6 +147,7 @@ class Pet {
   sensor::Sensor *entries_{nullptr};
   sensor::Sensor *exits_{nullptr};
   sensor::Sensor *hesitations_{nullptr};
+  sensor::Sensor *prey_{nullptr};
   ESPPreferenceObject stats_pref_;
   Stats stats_{};
   uint32_t stats_saved_at_{0};

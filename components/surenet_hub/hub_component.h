@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,6 +85,8 @@ class SurenetHub : public Component, public NetworkListener {
   void set_pairing(bool on);
   void set_fast_polling(bool on);
   void unpair();
+  /// Call this for every state of the prey sensor. Only the change from off to on counts.
+  void on_prey_state(bool state);
   /// Call this at every full hour. It sends the curfew again when the UTC offset changed.
   void check_utc_offset();
 
@@ -101,6 +104,7 @@ class SurenetHub : public Component, public NetworkListener {
   int32_t utc_offset_() const;
   void save_counter_();
   void record_unknown_visit_();
+  void on_pet_outside_(Pet *pet);
   void restart_();
 
   time::RealTimeClock *time_{nullptr};
@@ -119,6 +123,10 @@ class SurenetHub : public Component, public NetworkListener {
   sensor::Sensor *unknown_visits_{nullptr};
   ESPPreferenceObject unknown_visits_pref_;
   uint32_t unknown_visit_count_{0};
+  std::optional<bool> prey_state_;
+  bool prey_pending_{false};
+  Pet *last_outside_pet_{nullptr};
+  uint32_t last_outside_at_{0};
   switch_::Switch *curfew_enabled_{nullptr};
   switch_::Switch *pairing_mode_{nullptr};
   switch_::Switch *fast_polling_{nullptr};

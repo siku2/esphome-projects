@@ -161,6 +161,7 @@ void Pet::publish_stats_(int64_t now) {
   this->entries_->publish_state(this->stats_.entries);
   this->exits_->publish_state(this->stats_.exits);
   this->hesitations_->publish_state(this->stats_.hesitations);
+  this->prey_->publish_state(this->stats_.prey);
 }
 
 void Pet::save_stats_() {
@@ -245,6 +246,13 @@ void Pet::on_hesitation() {
   ESP_LOGI(TAG, "%s looked through the flap", this->name_);
   this->stats_.hesitations++;
   this->hesitations_->publish_state(this->stats_.hesitations);
+  this->save_stats_();
+}
+
+void Pet::on_prey() {
+  ESP_LOGI(TAG, "%s brought prey", this->name_);
+  this->stats_.prey++;
+  this->prey_->publish_state(this->stats_.prey);
   this->save_stats_();
 }
 

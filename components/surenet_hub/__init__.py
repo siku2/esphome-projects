@@ -41,6 +41,7 @@ from esphome.const import (
     UNIT_VOLT,
 )
 from esphome.core import CORE
+from esphome.cpp_generator import LambdaExpression
 from esphome.core.config import Device
 from esphome.types import ConfigType
 
@@ -79,6 +80,7 @@ CONF_TIME_OUTSIDE = "time_outside"
 CONF_ENTRIES = "entries"
 CONF_EXITS = "exits"
 CONF_HESITATIONS = "hesitations"
+CONF_PREY = "prey"
 CONF_PROVISIONED = "provisioned"
 CONF_FLAP_CONNECTED = "flap_connected"
 CONF_LOCK_MODE = "lock_mode"
@@ -91,6 +93,7 @@ CONF_FLAP_SIGNAL = "flap_signal"
 CONF_HUB_SIGNAL = "hub_signal"
 CONF_UNKNOWN_ANIMAL = "unknown_animal"
 CONF_UNKNOWN_VISITS = "unknown_visits"
+CONF_PREY_DETECTED = "prey_detected"
 CONF_PAIRING_MODE = "pairing_mode"
 CONF_UNPAIR_FLAP = "unpair_flap"
 CONF_FAST_POLLING = "fast_polling"
@@ -164,6 +167,7 @@ _PET_LABELS_SCHEMA = cv.Schema(
         cv.Optional(CONF_ENTRIES, default="Entries"): cv.string_strict,
         cv.Optional(CONF_EXITS, default="Exits"): cv.string_strict,
         cv.Optional(CONF_HESITATIONS, default="Hesitations"): cv.string_strict,
+        cv.Optional(CONF_PREY, default="Prey"): cv.string_strict,
     }
 )
 
@@ -178,6 +182,7 @@ _PET_COUNT_ICONS = (
     (CONF_ENTRIES, "mdi:import", "set_entries"),
     (CONF_EXITS, "mdi:export", "set_exits"),
     (CONF_HESITATIONS, "mdi:help-circle-outline", "set_hesitations"),
+    (CONF_PREY, "mdi:rodent", "set_prey"),
 )
 
 _UNKNOWN_VISITS_SCHEMA = sensor.sensor_schema(
@@ -255,6 +260,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_HUB_SIGNAL): _HUB_SIGNAL_SCHEMA,
             cv.Optional(CONF_UNKNOWN_ANIMAL): event.event_schema(event.Event),
             cv.Optional(CONF_UNKNOWN_VISITS): _UNKNOWN_VISITS_SCHEMA,
+            cv.Optional(CONF_PREY_DETECTED): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_PAIRING_MODE): switch.switch_schema(
                 PairingSwitch,
                 default_restore_mode="ALWAYS_OFF",
@@ -421,6 +427,15 @@ async def to_code(config: ConfigType) -> None:
         cg.add(var.set_unknown_animal_event(unknown))
     if conf := config.get(CONF_UNKNOWN_VISITS):
         cg.add(var.set_unknown_visits_sensor(await sensor.new_sensor(conf)))
+    if conf := config.get(CONF_PREY_DETECTED):
+        prey = await cg.get_variable(conf)
+        cg.add(
+            prey.add_on_state_callback(
+                LambdaExpression(
+                    f"{var}->on_prey_state(state);", [(bool, "state")], ""
+                )
+            )
+        )
     if conf := config.get(CONF_PAIRING_MODE):
         pairing = await switch.new_switch(conf)
         cg.add(pairing.set_parent(var))

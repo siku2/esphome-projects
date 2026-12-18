@@ -51,6 +51,7 @@ surenet_hub:
     entries: "${i18n.surenethub[language].entries}"
     exits: "${i18n.surenethub[language].exits}"
     hesitations: "${i18n.surenethub[language].hesitations}"
+    prey: "${i18n.surenethub[language].prey}"
   flap_device_id: "surenet_flap_device"
   pets: ${pets}
   provisioned:
