@@ -32,19 +32,11 @@
 
       pythonFiles = lib.fileset.fileFilter (file: file.hasExt "py");
 
-      simulatorSrc = lib.fileset.toSource {
-        root = ./simulator;
+      cliSrc = lib.fileset.toSource {
+        root = ./cli;
         fileset = lib.fileset.unions [
-          ./simulator/pyproject.toml
-          (pythonFiles ./simulator)
-        ];
-      };
-
-      provisionSrc = lib.fileset.toSource {
-        root = ./tools/esphome-provision;
-        fileset = lib.fileset.unions [
-          ./tools/esphome-provision/pyproject.toml
-          (pythonFiles ./tools/esphome-provision)
+          ./cli/pyproject.toml
+          (pythonFiles ./cli)
         ];
       };
 
@@ -107,6 +99,7 @@
             sdl2
             nixGL
             esphome
+            esphomeUnwrapped
             clangd
             ;
           pythonDev = python.withPackages (ps: [
@@ -120,20 +113,28 @@
             ps.pyyaml
             ps.types-pyyaml
           ]);
-          esphomeSim = python.pkgs.buildPythonApplication {
-            pname = "esphome-sim";
+          bean = python.pkgs.buildPythonApplication {
+            pname = "bean";
             version = "0.1.0";
             pyproject = true;
-            src = simulatorSrc;
+            src = cliSrc;
             build-system = [ python.pkgs.hatchling ];
             dependencies = [
               python.pkgs.aioesphomeapi
+              python.pkgs.aiohttp
+              python.pkgs.cryptography
+              esphomeUnwrapped
+              python.pkgs.pyserial
               python.pkgs.pyyaml
               python.pkgs.tkinter
             ];
-            nativeCheckInputs = [ python.pkgs.pytestCheckHook ];
-            pythonImportsCheck = [ "esphome_sim" ];
-            # `esphome-sim run` compiles the host build.
+            nativeCheckInputs = [
+              python.pkgs.pytestCheckHook
+              pkgs.git
+            ];
+            pythonImportsCheck = [ "bean" ];
+            # `bean sim run` compiles the host build.
+            # `bean provision` runs esptool and checks the backup path with git.
             makeWrapperArgs = [
               "--prefix"
               "PATH"
@@ -146,6 +147,8 @@
                   pkgs.openssl
                   pkgs.openssl.dev
                   pkgs.stdenv.cc
+                  pkgs.esptool
+                  pkgs.git
                 ]
                 ++ nixGL
               ))
@@ -158,38 +161,7 @@
               ":"
               "${lib.getLib pkgs.openssl}/lib"
             ];
-            meta.mainProgram = "esphome-sim";
-          };
-          esphomeProvision = python.pkgs.buildPythonApplication {
-            pname = "esphome-provision";
-            version = "0.1.0";
-            pyproject = true;
-            src = provisionSrc;
-            build-system = [ python.pkgs.hatchling ];
-            dependencies = [
-              python.pkgs.aioesphomeapi
-              python.pkgs.aiohttp
-              python.pkgs.cryptography
-              esphomeUnwrapped
-              python.pkgs.pyserial
-              python.pkgs.pyyaml
-            ];
-            nativeCheckInputs = [
-              python.pkgs.pytestCheckHook
-              pkgs.git
-            ];
-            pythonImportsCheck = [ "esphome_provision" ];
-            # The tool runs the esptool and espefuse CLIs and checks the backup path with git.
-            makeWrapperArgs = [
-              "--prefix"
-              "PATH"
-              ":"
-              (lib.makeBinPath [
-                pkgs.esptool
-                pkgs.git
-              ])
-            ];
-            meta.mainProgram = "esphome-provision";
+            meta.mainProgram = "bean";
           };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
           validateConfigs = pkgs.writeShellApplication {
@@ -216,14 +188,11 @@
       packages = forSystems (
         {
           esphome,
-          esphomeSim,
-          esphomeProvision,
+          bean,
           ...
         }:
         {
-          inherit esphome;
-          esphome-sim = esphomeSim;
-          esphome-provision = esphomeProvision;
+          inherit esphome bean;
         }
       );
 
@@ -232,8 +201,8 @@
           pkgs,
           treefmt,
           pythonDev,
-          esphomeSim,
-          esphomeProvision,
+          esphomeUnwrapped,
+          bean,
           ...
         }:
         {
@@ -251,8 +220,7 @@
                     ./ruff.toml
                     (pythonFiles ./components)
                     (pythonFiles ./projects)
-                    (pythonFiles ./simulator)
-                    (pythonFiles ./tools)
+                    (pythonFiles ./cli)
                   ];
                 };
               }
@@ -264,18 +232,19 @@
           typecheck-python =
             pkgs.runCommand "check-typecheck-python"
               {
-                nativeBuildInputs = [ pythonDev ];
-                src = simulatorSrc;
+                nativeBuildInputs = [
+                  pythonDev
+                  esphomeUnwrapped
+                ];
+                src = cliSrc;
               }
               ''
                 cd "$src"
-                mypy --strict --cache-dir "$TMPDIR/mypy" esphome_sim tests
+                mypy --strict --cache-dir "$TMPDIR/mypy" bean tests
                 touch "$out"
               '';
 
-          esphome-sim = esphomeSim;
-
-          esphome-provision = esphomeProvision;
+          inherit bean;
 
           test-grill-cook =
             pkgs.runCommand "check-test-grill-cook"
@@ -358,8 +327,7 @@
       apps = forSystems (
         {
           validateConfigs,
-          esphomeSim,
-          esphomeProvision,
+          bean,
           ...
         }:
         {
@@ -368,15 +336,10 @@
             program = lib.getExe validateConfigs;
             meta.description = "Run `esphome config` on every device configuration";
           };
-          sim = {
+          bean = {
             type = "app";
-            program = lib.getExe esphomeSim;
-            meta.description = "Run and drive ESPHome host simulations";
-          };
-          esphome-provision = {
-            type = "app";
-            program = lib.getExe esphomeProvision;
-            meta.description = "Install ESPHome on an ESP32 device with a backup and provision it";
+            program = lib.getExe bean;
+            meta.description = "Simulate, provision and debug the ESPHome projects";
           };
         }
       );
@@ -391,8 +354,7 @@
           treefmt,
           validateConfigs,
           pythonDev,
-          esphomeSim,
-          esphomeProvision,
+          bean,
           ...
         }:
         {
@@ -409,8 +371,7 @@
               pythonDev
               treefmt.config.build.wrapper
               validateConfigs
-              esphomeSim
-              esphomeProvision
+              bean
               pkgs.esptool
               pkgs.wireshark
             ]
