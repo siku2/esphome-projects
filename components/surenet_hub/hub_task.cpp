@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome::surenet_hub {
@@ -104,10 +105,14 @@ void HubTask::run_due_work_() {
 
 void HubTask::handle_(const TaskItem &item) {
   switch (item.kind) {
-    case ItemKind::FRAME:
+    case ItemKind::FRAME: {
+      char hex[49];
+      ESP_LOGD(TAG, "RX %u bytes, rssi %d, lqi %u: %s", item.length, item.rssi, item.lqi,
+               format_hex_to(hex, item.data, std::min<size_t>(item.length, 24)));
       this->last_now_us_ = std::max(item.timestamp_us, this->last_now_us_);
       this->hub_.receive(this->last_now_us_, item.data, item.length, item.rssi, item.lqi);
       break;
+    }
     case ItemKind::PAIRING:
       this->last_now_us_ = std::max(monotonic_us(), this->last_now_us_);
       this->hub_.set_pairing(item.value != 0, this->last_now_us_);
