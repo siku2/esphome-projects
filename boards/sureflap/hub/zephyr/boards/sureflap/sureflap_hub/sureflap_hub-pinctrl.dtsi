@@ -61,4 +61,32 @@
 			nxp,speed = "150-mhz";
 		};
 	};
+
+	pinmux_flexpwm1_sm0: pinmux_flexpwm1_sm0 {
+		group0 {
+			pinmux = <&iomuxc_gpio_emc_26_flexpwm1_pwma0>;
+			drive-strength = "r0-6";
+			slew-rate = "slow";
+			nxp,speed = "100-mhz";
+		};
+	};
+
+	pinmux_flexpwm1_sm1: pinmux_flexpwm1_sm1 {
+		group0 {
+			pinmux = <&iomuxc_gpio_emc_24_flexpwm1_pwma1>,
+				 <&iomuxc_gpio_emc_25_flexpwm1_pwmb1>;
+			drive-strength = "r0-6";
+			slew-rate = "slow";
+			nxp,speed = "100-mhz";
+		};
+	};
+
+	pinmux_flexpwm1_sm2: pinmux_flexpwm1_sm2 {
+		group0 {
+			pinmux = <&iomuxc_gpio_emc_23_flexpwm1_pwmb2>;
+			drive-strength = "r0-6";
+			slew-rate = "slow";
+			nxp,speed = "100-mhz";
+		};
+	};
 };

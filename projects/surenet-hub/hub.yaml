@@ -34,3 +34,21 @@ ota:
 time:
 - id: !extend "base_homeassistant_time"
   timezone: !remove
+
+light:
+- platform: "status_led"
+  name: "${i18n.surenethub[language].led_1_red}"
+  output: "led_1_red"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_1_green}"
+  output: "led_1_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_2_green}"
+  output: "led_2_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_2_red}"
+  output: "led_2_red"
+  restore_mode: "ALWAYS_OFF"

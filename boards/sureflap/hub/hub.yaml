@@ -4,3 +4,17 @@ imxrt:
   board_root: "../boards/sureflap/hub/zephyr"
   confirm_after: "60s"
   revert_after: "5min"
+
+output:
+- platform: "imxrt"
+  id: "led_1_green"
+  pwm: "led1_green"
+- platform: "imxrt"
+  id: "led_1_red"
+  pwm: "led1_red"
+- platform: "imxrt"
+  id: "led_2_green"
+  pwm: "led2_green"
+- platform: "imxrt"
+  id: "led_2_red"
+  pwm: "led2_red"
