@@ -1,4 +1,4 @@
-# Streams all 802.15.4 frames over the USB port. Use `tools/ieee802154-sniffer` on the host.
+# Streams all 802.15.4 frames over the USB port. Use `bean sniff` on the host.
 
 esphome:
   name: "ieee802154-sniffer"
