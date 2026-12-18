@@ -7,7 +7,7 @@ packages:
       flap_name: "Katzenklappe"
       language: "de"
       pets:
-      - name: "Lemmi"
+      - name: "Lemmy"
         slot: 1
       - name: "Minka"
         slot: 2
