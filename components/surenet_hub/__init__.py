@@ -71,7 +71,6 @@ CONF_PETS = "pets"
 CONF_SLOT = "slot"
 CONF_CHIP = "chip"
 CONF_PROFILE = "profile"
-CONF_INSIDE = "inside"
 CONF_LAST_ENTRY = "last_entry"
 CONF_LAST_EXIT = "last_exit"
 CONF_TOGGLE = "toggle"
@@ -158,7 +157,6 @@ _PET_LABELS_SCHEMA = cv.Schema(
     {
         cv.Optional(CONF_CHIP, default="Chip"): cv.string_strict,
         cv.Optional(CONF_PROFILE, default="Profile"): cv.string_strict,
-        cv.Optional(CONF_INSIDE, default="Inside"): cv.string_strict,
         cv.Optional(CONF_LAST_ENTRY, default="Last Entry"): cv.string_strict,
         cv.Optional(CONF_LAST_EXIT, default="Last Exit"): cv.string_strict,
         cv.Optional(CONF_TOGGLE, default="Toggle Location"): cv.string_strict,
@@ -247,7 +245,9 @@ CONFIG_SCHEMA = cv.All(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
             cv.Optional(CONF_LOCK_MODE): select.select_schema(LockModeSelect),
-            cv.Optional(CONF_ACTIVE_LOCK_MODE): text_sensor.text_sensor_schema(),
+            cv.Optional(CONF_ACTIVE_LOCK_MODE): text_sensor.text_sensor_schema(
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+            ),
             cv.Optional(CONF_CURFEW_ENABLED): switch.switch_schema(
                 CurfewSwitch,
                 default_restore_mode="RESTORE_DEFAULT_OFF",
@@ -323,7 +323,7 @@ async def _new_pet(
     inside_conf = binary_sensor.binary_sensor_schema(
         device_class=DEVICE_CLASS_PRESENCE
     )(
-        {CONF_ID: f"{prefix}_inside", CONF_NAME: f"{name} {labels[CONF_INSIDE]}"}
+        {CONF_ID: f"{prefix}_inside", CONF_NAME: name}
     )
     _set_device(inside_conf, device_id)
     cg.add(pet.set_inside(await binary_sensor.new_binary_sensor(inside_conf)))

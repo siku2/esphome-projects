@@ -42,7 +42,6 @@ surenet_hub:
   pet_labels:
     chip: "${i18n.surenethub[language].chip}"
     profile: "${i18n.surenethub[language].profile}"
-    inside: "${i18n.surenethub[language].inside}"
     last_entry: "${i18n.surenethub[language].last_entry}"
     last_exit: "${i18n.surenethub[language].last_exit}"
     toggle: "${i18n.surenethub[language].toggle}"
