@@ -109,8 +109,9 @@ def _build_env(config: ConfigType) -> dict[str, str]:
         env["ZEPHYR_MODULES"] = ";".join(modules)
     toolchain = config.get(CONF_TOOLCHAIN_PATH) or env.get(ENV_TOOLCHAIN_PATH)
     if toolchain:
-        env["ZEPHYR_TOOLCHAIN_VARIANT"] = "gnuarmemb"
-        env[ENV_TOOLCHAIN_PATH] = str(toolchain)
+        env["ZEPHYR_TOOLCHAIN_VARIANT"] = "cross-compile"
+        env["CROSS_COMPILE"] = f"{toolchain}/bin/arm-none-eabi-"
+        env["CROSS_COMPILE_TOOLCHAIN_PATH"] = str(toolchain)
     elif "ZEPHYR_TOOLCHAIN_VARIANT" not in env:
         raise EsphomeError(
             f"No toolchain. Set {ENV_TOOLCHAIN_PATH} or '{CONF_TOOLCHAIN_PATH}' in the imxrt block."
@@ -222,13 +223,18 @@ def _cached_cmake_values(cache: Path) -> dict[str, str]:
 
 
 def _is_stale(
-    out: Path, cmake_lists_changed: bool, board: str, roots: list[str]
+    out: Path,
+    cmake_lists_changed: bool,
+    board: str,
+    roots: list[str],
+    toolchain_variant: str,
 ) -> bool:
     cached = _cached_cmake_values(out / "CMakeCache.txt")
     return (
         cmake_lists_changed
         or cached.get("BOARD") != board
         or cached.get("BOARD_ROOT", "") != ";".join(roots)
+        or cached.get("ZEPHYR_TOOLCHAIN_VARIANT") != toolchain_variant
     )
 
 
@@ -239,7 +245,13 @@ def compile_firmware(config: ConfigType) -> None:
     source_dir = CORE.relative_build_path("zephyr")
     roots = board_roots(config)
 
-    if out.is_dir() and _is_stale(out, cmake_lists_changed, config[CONF_BOARD], roots):
+    if out.is_dir() and _is_stale(
+        out,
+        cmake_lists_changed,
+        config[CONF_BOARD],
+        roots,
+        env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
+    ):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
         rmtree(out)
 
@@ -252,6 +264,7 @@ def compile_firmware(config: ConfigType) -> None:
         str(out),
         f"-DBOARD={config[CONF_BOARD]}",
         "-DCMAKE_BUILD_TYPE=MinSizeRel",
+        "-DTOOLCHAIN_HAS_GLIBCXX=ON",
         f"-DUSER_CACHE_DIR={out.parent / '.zephyr-cache'}",
     ]
     if roots:

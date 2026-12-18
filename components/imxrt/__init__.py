@@ -43,7 +43,6 @@ from .const import (
     CONF_MODULES,
     CONF_REVERT_AFTER,
     CONF_TOOLCHAIN_PATH,
-    CONF_WATCHDOG_TIMEOUT,
     CONF_ZEPHYR_BASE,
     DOMAIN,
     VARIANTS,
@@ -98,9 +97,6 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ZEPHYR_OPTIONS, default={}): cv.Schema(
                 {cv.string_strict: cv.Any(cv.boolean, cv.int_, cv.string_strict)}
             ),
-            cv.Optional(
-                CONF_WATCHDOG_TIMEOUT, default="30s"
-            ): cv.positive_time_period_seconds,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _validate_variant,
@@ -116,12 +112,6 @@ def _final_validate(config: ConfigType) -> None:
         raise cv.Invalid(
             f"{CONF_REVERT_AFTER} must be longer than {CONF_CONFIRM_AFTER}",
             path=[CONF_REVERT_AFTER],
-        )
-    watchdog = config[CONF_WATCHDOG_TIMEOUT].total_seconds
-    if not 5 <= watchdog <= 128:
-        raise cv.Invalid(
-            f"{CONF_WATCHDOG_TIMEOUT} must be between 5s and 128s",
-            path=[CONF_WATCHDOG_TIMEOUT],
         )
 
 
@@ -146,6 +136,10 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("NEWLIB_LIBC", True)
     zephyr_add_prj_conf("NEWLIB_LIBC_FLOAT_PRINTF", True)
     zephyr_add_prj_conf("REBOOT", True)
+    zephyr_add_prj_conf("WATCHDOG", True)
+    zephyr_add_prj_conf("HWINFO", True)
+    zephyr_add_prj_conf("TOOLCHAIN_CROSS_COMPILE_SUPPORTS_GNU_EXTENSIONS", True)
+    zephyr_add_prj_conf("TOOLCHAIN_CROSS_COMPILE_SUPPORTS_THREAD_LOCAL_STORAGE", True)
     zephyr_add_prj_conf("BOOTLOADER_MCUBOOT", True)
     zephyr_add_prj_conf("MCUBOOT_GENERATE_UNSIGNED_IMAGE", True)
     zephyr_add_prj_conf("MCUBOOT_IMG_MANAGER", True)
@@ -186,7 +180,6 @@ async def _component_to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_confirm_after_s(config[CONF_CONFIRM_AFTER].total_seconds))
     cg.add(var.set_revert_after_s(config[CONF_REVERT_AFTER].total_seconds))
-    cg.add(var.set_watchdog_timeout_s(config[CONF_WATCHDOG_TIMEOUT].total_seconds))
     await cg.register_component(var, config)
 
 

@@ -64,6 +64,7 @@
           esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
             patches = (old.patches or [ ]) ++ [
               ./components/imxrt/patches/logger-imxrt.patch
+              ./components/imxrt/patches/debug-imxrt.patch
               ./components/imxrt/patches/ethernet-zephyr.patch
               ./components/imxrt/patches/zephyr-mcumgr-ota.patch
             ];
@@ -223,12 +224,18 @@
             }
           );
           # The imxrt platform reads the Zephyr tree and toolchain from the environment.
+          hubAppEnv = removeAttrs hubZephyrEnv [
+            "ZEPHYR_TOOLCHAIN_VARIANT"
+            "GNUARMEMB_TOOLCHAIN_PATH"
+          ] // {
+            ESPHOME_IMXRT_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
+          };
           esphomeHub = pkgs.writeShellApplication {
             name = "esphome-hub";
             runtimeInputs = zephyrTools;
             text = ''
               ${lib.concatStrings (
-                lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") hubZephyrEnv
+                lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") hubAppEnv
               )}
               export ESPHOME_IMXRT_BUILD_PYTHONPATH=${zephyrPython}/${python.sitePackages}
               exec ${lib.getExe esphome} "$@"

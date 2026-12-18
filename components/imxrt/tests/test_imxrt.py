@@ -56,18 +56,19 @@ def test_missing_zephyr_base_fails(framework, monkeypatch):
 
 def test_missing_toolchain_fails(framework, monkeypatch, tmp_path):
     monkeypatch.setenv("ZEPHYR_BASE", str(tmp_path))
-    monkeypatch.delenv("GNUARMEMB_TOOLCHAIN_PATH", raising=False)
+    monkeypatch.delenv("ESPHOME_IMXRT_TOOLCHAIN_PATH", raising=False)
     monkeypatch.delenv("ZEPHYR_TOOLCHAIN_VARIANT", raising=False)
     with pytest.raises(EsphomeError):
         framework._build_env({})
 
 
-def test_build_env_uses_gnuarmemb(framework, monkeypatch, tmp_path):
+def test_build_env_uses_cross_compile(framework, monkeypatch, tmp_path):
     monkeypatch.setenv("ZEPHYR_BASE", str(tmp_path))
-    monkeypatch.setenv("GNUARMEMB_TOOLCHAIN_PATH", "/tools")
+    monkeypatch.setenv("ESPHOME_IMXRT_TOOLCHAIN_PATH", "/tools")
     monkeypatch.setenv("ESPHOME_IMXRT_BUILD_PYTHONPATH", "/py")
     env = framework._build_env({})
-    assert env["ZEPHYR_TOOLCHAIN_VARIANT"] == "gnuarmemb"
+    assert env["ZEPHYR_TOOLCHAIN_VARIANT"] == "cross-compile"
+    assert env["CROSS_COMPILE"] == "/tools/bin/arm-none-eabi-"
     assert env["PYTHONPATH"] == "/py"
 
 
@@ -122,15 +123,18 @@ def test_image_size_limit(framework, dts, tmp_path):
         framework.check_image_size(image, dts)
 
 
-def test_build_is_stale_when_board_or_roots_change(framework, tmp_path):
+def test_build_is_stale_when_inputs_change(framework, tmp_path):
     (tmp_path / "CMakeCache.txt").write_text(
         "BOARD:STRING=hub\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
+        "ZEPHYR_TOOLCHAIN_VARIANT:STRING=cross-compile\n"
     )
-    assert not framework._is_stale(tmp_path, False, "hub", ["/a", "/b"])
-    assert framework._is_stale(tmp_path, True, "hub", ["/a", "/b"])
-    assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"])
-    assert framework._is_stale(tmp_path, False, "hub", ["/a"])
-    assert framework._is_stale(tmp_path / "missing", False, "hub", [])
+    args = ("hub", ["/a", "/b"], "cross-compile")
+    assert not framework._is_stale(tmp_path, False, *args)
+    assert framework._is_stale(tmp_path, True, *args)
+    assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "hub", ["/a"], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "hub", ["/a", "/b"], "gnuarmemb")
+    assert framework._is_stale(tmp_path / "missing", False, "hub", [], "cross-compile")
 
 
 CMAKE_LISTS = """\
@@ -258,16 +262,11 @@ def test_revert_must_follow_confirm(imxrt):
     config = {
         "confirm_after": TimePeriod(seconds=60),
         "revert_after": TimePeriod(seconds=60),
-        "watchdog_timeout": TimePeriod(seconds=30),
     }
     with pytest.raises(cv.Invalid):
         imxrt._final_validate(config)
     config["revert_after"] = TimePeriod(seconds=300)
     imxrt._final_validate(config)
-    for seconds in (4, 200):
-        config["watchdog_timeout"] = TimePeriod(seconds=seconds)
-        with pytest.raises(cv.Invalid):
-            imxrt._final_validate(config)
 
 
 def test_renamed_options(imxrt):

@@ -11,69 +11,20 @@
 
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/sys_io.h>
 
 namespace esphome::imxrt {
 
 ESPHOME_LOG_TAG(TAG, "imxrt");
 
-// WDOG1 of the i.MX RT1021. The enable bit can be set once per reset.
-static constexpr uintptr_t WDOG1_ADDR = 0x400B8000;
-static constexpr uintptr_t WDOG_WCR = WDOG1_ADDR + 0x0;
-static constexpr uintptr_t WDOG_WSR = WDOG1_ADDR + 0x2;
-static constexpr uint16_t WCR_WDE = 1U << 2;
-static constexpr uint16_t WCR_SRS = 1U << 4;
-static constexpr uint16_t WCR_WDA = 1U << 5;
-static constexpr uint16_t WCR_WT_SHIFT = 8;
-static constexpr uint16_t WSR_KEY1 = 0x5555;
-static constexpr uint16_t WSR_KEY2 = 0xAAAA;
-static constexpr uintptr_t WDOG_WRSR = WDOG1_ADDR + 0x4;
-
-static constexpr uintptr_t SRC_SRSR = 0x400F8008;
-static constexpr uint32_t SRSR_LOCKUP = 1U << 1;
-static constexpr uint32_t SRSR_WDOG = 1U << 4;
-static constexpr uint32_t SRSR_MASK = 0x1FF;
-
 // A loop pass that comes later than this restarts the clean run time.
 static constexpr uint32_t MAX_LOOP_GAP_MS = 5000;
 static constexpr uint32_t CONFIRM_RETRY_MS = 5000;
-
-// SRSR keeps its bits until they are cleared, so clear them for the next boot.
-void ImxrtComponent::read_reset_cause_() {
-  this->reset_status_ = sys_read32(SRC_SRSR) & SRSR_MASK;
-  this->watchdog_reset_status_ = sys_read16(WDOG_WRSR);
-  sys_write32(this->reset_status_, SRC_SRSR);
-  ESP_LOGI(TAG, "Reset status 0x%03x, WRSR 0x%04x", static_cast<unsigned>(this->reset_status_),
-           this->watchdog_reset_status_);
-}
-
-void ImxrtComponent::setup_watchdog_() {
-  uint16_t wcr = sys_read16(WDOG_WCR);
-  if (!(wcr & WCR_WDE)) {
-    // Timeout is (WT + 1) * 0.5 s
-    const uint32_t wt = this->watchdog_timeout_s_ * 2 - 1;
-    sys_write16(static_cast<uint16_t>((wt << WCR_WT_SHIFT) | WCR_WDE | WCR_SRS | WCR_WDA), WDOG_WCR);
-    wcr = sys_read16(WDOG_WCR);
-  }
-  this->watchdog_running_ = (wcr & WCR_WDE) != 0;
-  this->feed_watchdog_();
-}
-
-void ImxrtComponent::feed_watchdog_() {
-  if (!this->watchdog_running_) {
-    return;
-  }
-  sys_write16(WSR_KEY1, WDOG_WSR);
-  sys_write16(WSR_KEY2, WDOG_WSR);
-}
 
 void ImxrtComponent::setup() {
 #ifdef USE_IMXRT_MDNS
   // The Ethernet component can still change the MAC address in its setup
   this->defer([]() { update_mdns_mac(); });
 #endif
-  this->read_reset_cause_();
-  this->setup_watchdog_();
   this->last_loop_ms_ = millis();
   this->confirmed_ = boot_is_img_confirmed();
   if (this->confirmed_) {
@@ -113,7 +64,6 @@ void ImxrtComponent::try_confirm_(uint32_t now) {
 }
 
 void ImxrtComponent::loop() {
-  this->feed_watchdog_();
   if (this->confirmed_) {
     return;
   }
@@ -140,13 +90,8 @@ void ImxrtComponent::loop() {
 void ImxrtComponent::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "i.MX RT:\n"
-                "  Watchdog: %s, %us\n"
-                "  Image confirmed: %s\n"
-                "  Reset status: 0x%03x (lockup %s, watchdog %s), WRSR 0x%04x",
-                YESNO(this->watchdog_running_), static_cast<unsigned>(this->watchdog_timeout_s_),
-                YESNO(this->confirmed_), static_cast<unsigned>(this->reset_status_),
-                YESNO(this->reset_status_ & SRSR_LOCKUP), YESNO(this->reset_status_ & SRSR_WDOG),
-                this->watchdog_reset_status_);
+                "  Image confirmed: %s",
+                YESNO(this->confirmed_));
 }
 
 }  // namespace esphome::imxrt

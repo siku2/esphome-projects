@@ -4,8 +4,3 @@ imxrt:
   board_root: "../boards/sureflap/hub/zephyr"
   confirm_after: "60s"
   revert_after: "5min"
-  zephyr_options:
-    # The hub has no debug probe, so the RTT console that debug enables cannot work
-    USE_SEGGER_RTT: false
-    RTT_CONSOLE: false
-    SEGGER_RTT_MODE_BLOCK_IF_FIFO_FULL: false

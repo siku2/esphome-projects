@@ -80,7 +80,7 @@ diff -ruN a/esphome/components/logger/__init__.py b/esphome/components/logger/__
          task_log_buffer_size = config[CONF_TASK_LOG_BUFFER_SIZE]
      elif CORE.is_host:
          task_log_buffer_size = 64  # Fixed 64 slots for host
-@@ -651,15 +661,16 @@
+@@ -651,15 +661,15 @@
      if config.get(CONF_EARLY_MESSAGE):
          cg.add_define("USE_LOGGER_EARLY_MESSAGE")
  
@@ -90,9 +90,7 @@ diff -ruN a/esphome/components/logger/__init__.py b/esphome/components/logger/__
  
          # esphome implement own fatal error handler which save PC/LR before reset
          zephyr_add_prj_conf("RESET_ON_FATAL_ERROR", False)
--        zephyr_add_prj_conf("THREAD_LOCAL_STORAGE", True)
-+        if CORE.is_nrf52:
-+            zephyr_add_prj_conf("THREAD_LOCAL_STORAGE", True)
+         zephyr_add_prj_conf("THREAD_LOCAL_STORAGE", True)
          if has_serial_logging:
              zephyr_add_prj_conf("SERIAL", True)
 -            if config[CONF_HARDWARE_UART] == UART0:
@@ -115,33 +113,3 @@ diff -ruN a/esphome/components/logger/logger_zephyr.cpp b/esphome/components/log
          break;
        case UART_SELECTION_UART1:
          uart_dev = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(uart1));
-diff -ruN a/esphome/components/logger/task_log_buffer_zephyr.cpp b/esphome/components/logger/task_log_buffer_zephyr.cpp
---- a/esphome/components/logger/task_log_buffer_zephyr.cpp
-+++ b/esphome/components/logger/task_log_buffer_zephyr.cpp
-@@ -4,7 +4,11 @@
- 
- namespace esphome::logger {
- 
-+#ifdef USE_IMXRT
-+bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-+#else
- __thread bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-+#endif
- 
- #ifdef USE_ESPHOME_TASK_LOG_BUFFER
- 
-diff -ruN a/esphome/components/logger/task_log_buffer_zephyr.h b/esphome/components/logger/task_log_buffer_zephyr.h
---- a/esphome/components/logger/task_log_buffer_zephyr.h
-+++ b/esphome/components/logger/task_log_buffer_zephyr.h
-@@ -11,7 +11,11 @@
- // "0x" + 2 hex digits per byte + '\0'
- static constexpr size_t MAX_POINTER_REPRESENTATION = 2 + sizeof(void *) * 2 + 1;
- 
-+#ifdef USE_IMXRT
-+extern bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-+#else
- extern __thread bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-+#endif
- 
- #ifdef USE_ESPHOME_TASK_LOG_BUFFER
- 

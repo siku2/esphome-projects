@@ -20,6 +20,7 @@
 	aliases {
 		sw0 = &user_button;
 		mcuboot-button0 = &user_button;
+		watchdog0 = &wdog0;
 	};
 
 	chosen {
@@ -201,6 +202,10 @@
 		slptr-gpios = <&gpio3 0 GPIO_ACTIVE_HIGH>;
 		irq-gpios = <&gpio3 1 GPIO_ACTIVE_HIGH>;
 	};
+};
+
+&wdog0 {
+	status = "okay";
 };
 
 &systick {
