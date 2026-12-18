@@ -2,9 +2,9 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import network
 from esphome.components.imxrt.const import DOMAIN, SMP_UDP_PORT
-from esphome.components.nrf52.const import SMP_UDP_LINK_MTU
 from esphome.components.ota import BASE_OTA_SCHEMA, OTAComponent, ota_to_code
 from esphome.components.zephyr import zephyr_add_prj_conf
+from esphome.components.zephyr.const import SMP_UDP_LINK_MTU
 from esphome.const import CONF_ID
 from esphome.core import CoroPriority, coroutine_with_priority
 from esphome.types import ConfigType

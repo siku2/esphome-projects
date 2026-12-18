@@ -50,54 +50,52 @@ def check_marked_for_test(reply: object, image_hash: bytes, device: str) -> None
 
 
 async def _upload(device: str, firmware: Path) -> None:
-    from esphome.components.nrf52.const import SMP_UDP_LINK_MTU
-    from esphome.components.nrf52.ota import (
-        _find_image,
-        _get_image_tlv_sha256,
-        _json_state,
-        _request_with_retry,
-    )
-    from esphome.components.nrf52.ota_udp import (
+    from esphome.components.zephyr.const import SMP_UDP_LINK_MTU
+    from esphome.components.zephyr.mcumgr_ota import (
         SMP_UDP_PROBE_TIMEOUT,
         SMP_UDP_REQUEST_TIMEOUT,
         SMP_UDP_STATE_RETRIES,
+        SequenceMatchingUDPTransport,
         SMPUnreachableError,
-        _quiet_smpclient_timeouts,
-        _SequenceMatchingUDPTransport,
-        _udp_reset,
-        _udp_upload,
+        find_image,
+        get_image_tlv_sha256,
+        json_state,
+        quiet_smpclient_timeouts,
+        request_with_retry,
+        udp_reset,
+        udp_upload,
     )
     from smpclient import SMPClient
     from smpclient.generics import error, success
     from smpclient.requests.image_management import ImageStatesRead, ImageStatesWrite
 
-    image_hash = _get_image_tlv_sha256(firmware)
+    image_hash = get_image_tlv_sha256(firmware)
     target = f"{device} on UDP port {SMP_UDP_PORT}"
     client = SMPClient(
-        _SequenceMatchingUDPTransport(mtu=SMP_UDP_LINK_MTU),
+        SequenceMatchingUDPTransport(mtu=SMP_UDP_LINK_MTU),
         device,
         timeout_s=SMP_UDP_PROBE_TIMEOUT,
     )
-    with _quiet_smpclient_timeouts(True):
+    with quiet_smpclient_timeouts(True):
         try:
             await client.connect()
         except OSError as exc:
             raise SMPUnreachableError(f"Cannot reach {device}: {exc}") from exc
         try:
-            state = await _request_with_retry(
+            state = await request_with_retry(
                 client, ImageStatesRead, None, SMP_UDP_STATE_RETRIES, target
             )
             if error(state):
                 raise EsphomeError(f"Failed to read the image state: {state}")
             for image in state.images:
                 _LOGGER.info(
-                    "Image state:\n%s", json.dumps(image, indent=2, default=_json_state)
+                    "Image state:\n%s", json.dumps(image, indent=2, default=json_state)
                 )
                 if image.active and not image.confirmed:
                     raise EsphomeError(
                         "The running image is not confirmed yet. Wait for it or reset the device."
                     )
-            if (ours := _find_image(state, image_hash)) is not None:
+            if (ours := find_image(state, image_hash)) is not None:
                 if ours.confirmed:
                     raise EsphomeError("The same image is already confirmed")
                 _LOGGER.warning("The same image is already uploaded")
@@ -106,12 +104,12 @@ async def _upload(device: str, firmware: Path) -> None:
                 progress = ProgressBar("Uploading")
                 progress.update(0)
                 try:
-                    await _udp_upload(client, image, progress, target, image_hash)
+                    await udp_upload(client, image, progress, target, image_hash)
                 finally:
                     progress.done()
 
             _LOGGER.info("Mark image for testing")
-            reply = await _request_with_retry(
+            reply = await request_with_retry(
                 client,
                 partial(ImageStatesWrite, hash=image_hash),
                 SMP_UDP_REQUEST_TIMEOUT,
@@ -124,13 +122,13 @@ async def _upload(device: str, firmware: Path) -> None:
 
             await asyncio.sleep(RESET_DELAY)
             _LOGGER.info("Reset")
-            await _udp_reset(client, device, image_hash)
+            await udp_reset(client, device, image_hash)
         finally:
             await client.disconnect()
 
 
 async def _upload_any(host: str, addresses: list[str], firmware: Path) -> None:
-    from esphome.components.nrf52.ota_udp import SMPUnreachableError
+    from esphome.components.zephyr.mcumgr_ota import SMPUnreachableError
 
     for index, address in enumerate(addresses, 1):
         _LOGGER.info("Uploading to %s at %s", host, address)

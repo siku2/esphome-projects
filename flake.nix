@@ -65,6 +65,7 @@
             patches = (old.patches or [ ]) ++ [
               ./components/imxrt/patches/logger-imxrt.patch
               ./components/imxrt/patches/ethernet-zephyr.patch
+              ./components/imxrt/patches/zephyr-mcumgr-ota.patch
             ];
           });
           # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.
