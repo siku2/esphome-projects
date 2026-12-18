@@ -59,7 +59,8 @@ sensor:
   name: "${i18n.base[language].last_restart}"
 
 text_sensor:
-- platform: "debug"
+- id: "base_debug"
+  platform: "debug"
   reset_reason:
     name: "${i18n.base[language].restart_reason}"
 
