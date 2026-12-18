@@ -2,6 +2,7 @@
 
 #if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
+#include <optional>
 #include <string>
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -26,10 +27,13 @@ class LockModeSelect : public select::Select, public Parented<SurenetHub> {
   void restore();
   /// Shows the mode that the flap reports.
   void show(size_t index);
+  /// Goes back to the last mode that the flap reported.
+  void revert();
 
  protected:
   void control(size_t index) override;
   ESPPreferenceObject pref_;
+  std::optional<size_t> confirmed_;
 };
 
 class PetProfileSelect : public select::Select, public Parented<Pet> {

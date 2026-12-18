@@ -51,6 +51,7 @@ enum class EventKind : uint8_t {
   DEVICES,
   COUNTER,
   FLAP_EUI,
+  LOCK_MODE_FAILED,
 };
 
 /// An event from the hub task for the main loop.

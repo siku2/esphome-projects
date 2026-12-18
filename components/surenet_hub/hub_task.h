@@ -3,6 +3,7 @@
 #if defined(USE_ESP32) || defined(USE_ZEPHYR)
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "esphome/components/task_util/task_util.h"
@@ -81,6 +82,7 @@ class HubTask : public surenet::Transmit,
   bool seen_since_boot_{false};
   bool connect_pending_{false};
   bool radio_wanted_{false};
+  std::optional<uint16_t> lock_mode_counter_;
 };
 
 }  // namespace esphome::surenet_hub

@@ -21,18 +21,30 @@ struct ChipPreference {
 void LockModeSelect::restore() {
   this->pref_ = this->make_entity_preference<size_t>();
   size_t index;
-  if (this->pref_.load(&index) && this->has_index(index))
+  if (this->pref_.load(&index) && this->has_index(index)) {
+    this->confirmed_ = index;
     this->publish_state(index);
+  }
 }
 
 void LockModeSelect::show(size_t index) {
-  if (this->active_index() == index)
-    return;
-  this->publish_state(index);
-  this->pref_.save(&index);
+  if (this->confirmed_ != index) {
+    this->confirmed_ = index;
+    this->pref_.save(&index);
+  }
+  if (this->active_index() != index)
+    this->publish_state(index);
 }
 
-void LockModeSelect::control(size_t index) { this->parent_->send_lock_mode(index); }
+void LockModeSelect::revert() {
+  if (this->confirmed_.has_value() && this->active_index() != *this->confirmed_)
+    this->publish_state(*this->confirmed_);
+}
+
+void LockModeSelect::control(size_t index) {
+  this->publish_state(index);
+  this->parent_->send_lock_mode(index);
+}
 
 void PetProfileSelect::restore() {
   this->pref_ = this->make_entity_preference<size_t>();

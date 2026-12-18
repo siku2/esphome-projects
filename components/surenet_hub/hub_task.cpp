@@ -172,7 +172,7 @@ void HubTask::start_radio_() {
 void HubTask::run_flap_command_(const TaskItem &item) {
   switch (item.kind) {
     case ItemKind::LOCK_MODE:
-      this->flap_.set_lock_mode(static_cast<surenet::LockMode>(item.value));
+      this->lock_mode_counter_ = this->flap_.set_lock_mode(static_cast<surenet::LockMode>(item.value));
       break;
     case ItemKind::SET_TAG:
       this->flap_.set_tag(item.slot, item.tag, item.value);
@@ -344,6 +344,12 @@ void HubTask::on_device_info(const surenet::DeviceInfo &info) {
 
 void HubTask::on_record_failed(uint8_t kind, uint16_t counter) {
   ESP_LOGW(TAG, "The flap did not acknowledge record %02x (counter %u)", kind, counter);
+  if (kind == surenet::kind::TAG && this->lock_mode_counter_ == counter) {
+    this->lock_mode_counter_.reset();
+    Event event;
+    event.kind = EventKind::LOCK_MODE_FAILED;
+    this->post_event_(std::move(event));
+  }
 }
 
 }  // namespace esphome::surenet_hub

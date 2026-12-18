@@ -388,6 +388,10 @@ void SurenetHub::handle_event_(Event &event) {
       if (!this->restarting_)
         store_devices(event.blob);
       break;
+    case EventKind::LOCK_MODE_FAILED:
+      if (this->lock_mode_ != nullptr)
+        this->lock_mode_->revert();
+      break;
     case EventKind::FLAP_EUI: {
       surenet::Eui64 flap_eui;
       std::copy_n(event.blob.begin(), flap_eui.size(), flap_eui.begin());
