@@ -29,6 +29,9 @@ using NetworkListener = wifi::WiFiConnectStateListener;
 struct NetworkListener {};
 #endif
 
+/// 2025-01-01 as unix time. Earlier clock values mean that the clock is not set.
+static constexpr int64_t CLOCK_VALID_FROM = 1735689600;
+
 /// On the ESP32 the radio only runs while Wi-Fi is connected. Wi-Fi cannot scan or associate while 802.15.4 listens.
 /// Other targets start the radio at setup.
 class SurenetHub : public Component, public NetworkListener {
@@ -57,6 +60,7 @@ class SurenetHub : public Component, public NetworkListener {
   void set_flap_signal_sensor(sensor::Sensor *sensor) { this->flap_signal_ = sensor; }
   void set_hub_signal_sensor(sensor::Sensor *sensor) { this->hub_signal_ = sensor; }
   void set_unknown_animal_event(event::Event *event) { this->unknown_animal_ = event; }
+  void set_unknown_visits_sensor(sensor::Sensor *sensor) { this->unknown_visits_ = sensor; }
   void set_curfew_enabled_switch(switch_::Switch *sw) { this->curfew_enabled_ = sw; }
   void set_pairing_mode_switch(switch_::Switch *sw) { this->pairing_mode_ = sw; }
   void set_fast_polling_switch(switch_::Switch *sw) { this->fast_polling_ = sw; }
@@ -83,6 +87,10 @@ class SurenetHub : public Component, public NetworkListener {
   /// Call this at every full hour. It sends the curfew again when the UTC offset changed.
   void check_utc_offset();
 
+  /// Returns the current unix time, or 0 while the clock is not valid.
+  int64_t unix_time() const;
+  int64_t unix_time_min() const { return CLOCK_VALID_FROM; }
+
   const char *lock_mode_option(size_t index) const { return this->lock_mode_options_[index]; }
 
  protected:
@@ -92,6 +100,7 @@ class SurenetHub : public Component, public NetworkListener {
   void on_time_sync_();
   int32_t utc_offset_() const;
   void save_counter_();
+  void record_unknown_visit_();
   void restart_();
 
   time::RealTimeClock *time_{nullptr};
@@ -107,6 +116,9 @@ class SurenetHub : public Component, public NetworkListener {
   sensor::Sensor *flap_signal_{nullptr};
   sensor::Sensor *hub_signal_{nullptr};
   event::Event *unknown_animal_{nullptr};
+  sensor::Sensor *unknown_visits_{nullptr};
+  ESPPreferenceObject unknown_visits_pref_;
+  uint32_t unknown_visit_count_{0};
   switch_::Switch *curfew_enabled_{nullptr};
   switch_::Switch *pairing_mode_{nullptr};
   switch_::Switch *fast_polling_{nullptr};

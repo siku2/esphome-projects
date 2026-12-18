@@ -60,6 +60,11 @@ class UnpairButton : public button::Button, public Parented<SurenetHub> {
   void press_action() override;
 };
 
+class PetToggleButton : public button::Button, public Parented<Pet> {
+ protected:
+  void press_action() override;
+};
+
 template<void (SurenetHub::*Handler)(bool)> class HubSwitch : public switch_::Switch, public Parented<SurenetHub> {
  protected:
   void write_state(bool state) override { (this->parent_->*Handler)(state); }
@@ -87,6 +92,11 @@ class Pet {
   void set_inside(binary_sensor::BinarySensor *inside) { this->inside_ = inside; }
   void set_last_entry(text_sensor::TextSensor *sensor) { this->last_entry_.sensor = sensor; }
   void set_last_exit(text_sensor::TextSensor *sensor) { this->last_exit_.sensor = sensor; }
+  void set_time_inside(sensor::Sensor *sensor) { this->time_inside_ = sensor; }
+  void set_time_outside(sensor::Sensor *sensor) { this->time_outside_ = sensor; }
+  void set_entries(sensor::Sensor *sensor) { this->entries_ = sensor; }
+  void set_exits(sensor::Sensor *sensor) { this->exits_ = sensor; }
+  void set_hesitations(sensor::Sensor *sensor) { this->hesitations_ = sensor; }
 
   const char *name() const { return this->name_; }
   uint8_t slot() const { return this->slot_; }
@@ -98,6 +108,10 @@ class Pet {
   void set_chip_text(const std::string &text);
   void set_profile_index(size_t index);
   void on_movement(bool inside, int64_t time);
+  void on_hesitation();
+  void toggle();
+  /// Publishes the time sensors and saves the counters now and then.
+  void tick();
 
  protected:
   SurenetHub *hub_{nullptr};
@@ -114,6 +128,25 @@ class Pet {
   };
   Movement last_entry_;
   Movement last_exit_;
+  struct Stats {
+    int64_t since;
+    uint32_t seconds_inside;
+    uint32_t seconds_outside;
+    uint32_t entries;
+    uint32_t exits;
+    uint32_t hesitations;
+  };
+  void accrue_(int64_t now);
+  void publish_stats_(int64_t now);
+  void save_stats_();
+  sensor::Sensor *time_inside_{nullptr};
+  sensor::Sensor *time_outside_{nullptr};
+  sensor::Sensor *entries_{nullptr};
+  sensor::Sensor *exits_{nullptr};
+  sensor::Sensor *hesitations_{nullptr};
+  ESPPreferenceObject stats_pref_;
+  Stats stats_{};
+  uint32_t stats_saved_at_{0};
   ESPPreferenceObject inside_pref_;
   surenet::TagCode tag_{};
   bool has_tag_{false};

@@ -29,12 +29,15 @@ from esphome.const import (
     CONF_NAME,
     CONF_TIME_ID,
     DEVICE_CLASS_CONNECTIVITY,
+    DEVICE_CLASS_DURATION,
+    DEVICE_CLASS_PRESENCE,
     DEVICE_CLASS_SIGNAL_STRENGTH,
     DEVICE_CLASS_TIMESTAMP,
     DEVICE_CLASS_VOLTAGE,
     ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
     STATE_CLASS_MEASUREMENT,
+    STATE_CLASS_TOTAL_INCREASING,
     UNIT_VOLT,
 )
 from esphome.core import CORE
@@ -70,6 +73,12 @@ CONF_PROFILE = "profile"
 CONF_INSIDE = "inside"
 CONF_LAST_ENTRY = "last_entry"
 CONF_LAST_EXIT = "last_exit"
+CONF_TOGGLE = "toggle"
+CONF_TIME_INSIDE = "time_inside"
+CONF_TIME_OUTSIDE = "time_outside"
+CONF_ENTRIES = "entries"
+CONF_EXITS = "exits"
+CONF_HESITATIONS = "hesitations"
 CONF_PROVISIONED = "provisioned"
 CONF_FLAP_CONNECTED = "flap_connected"
 CONF_LOCK_MODE = "lock_mode"
@@ -81,6 +90,7 @@ CONF_BATTERY_VOLTAGE = "battery_voltage"
 CONF_FLAP_SIGNAL = "flap_signal"
 CONF_HUB_SIGNAL = "hub_signal"
 CONF_UNKNOWN_ANIMAL = "unknown_animal"
+CONF_UNKNOWN_VISITS = "unknown_visits"
 CONF_PAIRING_MODE = "pairing_mode"
 CONF_UNPAIR_FLAP = "unpair_flap"
 CONF_FAST_POLLING = "fast_polling"
@@ -97,6 +107,7 @@ LockModeSelect = surenet_hub_ns.class_("LockModeSelect", select.Select)
 PetProfileSelect = surenet_hub_ns.class_("PetProfileSelect", select.Select)
 PetChipText = surenet_hub_ns.class_("PetChipText", text.Text)
 UnpairButton = surenet_hub_ns.class_("UnpairButton", button.Button)
+PetToggleButton = surenet_hub_ns.class_("PetToggleButton", button.Button)
 CurfewSwitch = surenet_hub_ns.class_("CurfewSwitch", switch.Switch)
 PairingSwitch = surenet_hub_ns.class_("PairingSwitch", switch.Switch)
 FastPollingSwitch = surenet_hub_ns.class_("FastPollingSwitch", switch.Switch)
@@ -147,7 +158,32 @@ _PET_LABELS_SCHEMA = cv.Schema(
         cv.Optional(CONF_INSIDE, default="Inside"): cv.string_strict,
         cv.Optional(CONF_LAST_ENTRY, default="Last Entry"): cv.string_strict,
         cv.Optional(CONF_LAST_EXIT, default="Last Exit"): cv.string_strict,
+        cv.Optional(CONF_TOGGLE, default="Toggle Location"): cv.string_strict,
+        cv.Optional(CONF_TIME_INSIDE, default="Time Inside"): cv.string_strict,
+        cv.Optional(CONF_TIME_OUTSIDE, default="Time Outside"): cv.string_strict,
+        cv.Optional(CONF_ENTRIES, default="Entries"): cv.string_strict,
+        cv.Optional(CONF_EXITS, default="Exits"): cv.string_strict,
+        cv.Optional(CONF_HESITATIONS, default="Hesitations"): cv.string_strict,
     }
+)
+
+_PET_TIME_SCHEMA = sensor.sensor_schema(
+    unit_of_measurement="h",
+    accuracy_decimals=2,
+    device_class=DEVICE_CLASS_DURATION,
+    state_class=STATE_CLASS_TOTAL_INCREASING,
+)
+
+_PET_COUNT_ICONS = (
+    (CONF_ENTRIES, "mdi:import", "set_entries"),
+    (CONF_EXITS, "mdi:export", "set_exits"),
+    (CONF_HESITATIONS, "mdi:help-circle-outline", "set_hesitations"),
+)
+
+_UNKNOWN_VISITS_SCHEMA = sensor.sensor_schema(
+    accuracy_decimals=0,
+    icon="mdi:paw-off",
+    state_class=STATE_CLASS_TOTAL_INCREASING,
 )
 
 _BATTERY_SCHEMA = sensor.sensor_schema(
@@ -218,6 +254,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_FLAP_SIGNAL): _FLAP_SIGNAL_SCHEMA,
             cv.Optional(CONF_HUB_SIGNAL): _HUB_SIGNAL_SCHEMA,
             cv.Optional(CONF_UNKNOWN_ANIMAL): event.event_schema(event.Event),
+            cv.Optional(CONF_UNKNOWN_VISITS): _UNKNOWN_VISITS_SCHEMA,
             cv.Optional(CONF_PAIRING_MODE): switch.switch_schema(
                 PairingSwitch,
                 default_restore_mode="ALWAYS_OFF",
@@ -277,7 +314,9 @@ async def _new_pet(
     cg.add(profile.set_parent(pet))
     cg.add(pet.set_profile(profile))
 
-    inside_conf = binary_sensor.binary_sensor_schema()(
+    inside_conf = binary_sensor.binary_sensor_schema(
+        device_class=DEVICE_CLASS_PRESENCE
+    )(
         {CONF_ID: f"{prefix}_inside", CONF_NAME: f"{name} {labels[CONF_INSIDE]}"}
     )
     _set_device(inside_conf, device_id)
@@ -289,6 +328,33 @@ async def _new_pet(
         )
         _set_device(movement_conf, device_id)
         cg.add(setter(await text_sensor.new_text_sensor(movement_conf)))
+
+    toggle_conf = button.button_schema(
+        PetToggleButton,
+        entity_category=ENTITY_CATEGORY_CONFIG,
+        icon="mdi:swap-horizontal",
+    )({CONF_ID: f"{prefix}_toggle", CONF_NAME: f"{name} {labels[CONF_TOGGLE]}"})
+    _set_device(toggle_conf, device_id)
+    toggle = await button.new_button(toggle_conf)
+    cg.add(toggle.set_parent(pet))
+
+    for key, setter in (
+        (CONF_TIME_INSIDE, pet.set_time_inside),
+        (CONF_TIME_OUTSIDE, pet.set_time_outside),
+    ):
+        time_conf = _PET_TIME_SCHEMA(
+            {CONF_ID: f"{prefix}_{key}", CONF_NAME: f"{name} {labels[key]}"}
+        )
+        _set_device(time_conf, device_id)
+        cg.add(setter(await sensor.new_sensor(time_conf)))
+    for key, icon, setter in _PET_COUNT_ICONS:
+        count_conf = sensor.sensor_schema(
+            accuracy_decimals=0,
+            icon=icon,
+            state_class=STATE_CLASS_TOTAL_INCREASING,
+        )({CONF_ID: f"{prefix}_{key}", CONF_NAME: f"{name} {labels[key]}"})
+        _set_device(count_conf, device_id)
+        cg.add(getattr(pet, setter)(await sensor.new_sensor(count_conf)))
     return pet
 
 
@@ -353,6 +419,8 @@ async def to_code(config: ConfigType) -> None:
     if conf := config.get(CONF_UNKNOWN_ANIMAL):
         unknown = await event.new_event(conf, event_types=[UNKNOWN_ANIMAL_EVENT])
         cg.add(var.set_unknown_animal_event(unknown))
+    if conf := config.get(CONF_UNKNOWN_VISITS):
+        cg.add(var.set_unknown_visits_sensor(await sensor.new_sensor(conf)))
     if conf := config.get(CONF_PAIRING_MODE):
         pairing = await switch.new_switch(conf)
         cg.add(pairing.set_parent(var))

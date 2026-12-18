@@ -45,6 +45,12 @@ surenet_hub:
     inside: "${i18n.surenethub[language].inside}"
     last_entry: "${i18n.surenethub[language].last_entry}"
     last_exit: "${i18n.surenethub[language].last_exit}"
+    toggle: "${i18n.surenethub[language].toggle}"
+    time_inside: "${i18n.surenethub[language].time_inside}"
+    time_outside: "${i18n.surenethub[language].time_outside}"
+    entries: "${i18n.surenethub[language].entries}"
+    exits: "${i18n.surenethub[language].exits}"
+    hesitations: "${i18n.surenethub[language].hesitations}"
   flap_device_id: "surenet_flap_device"
   pets: ${pets}
   provisioned:
@@ -90,6 +96,9 @@ surenet_hub:
   unknown_animal:
     device_id: "surenet_flap_device"
     name: "${i18n.surenethub[language].unknown_animal}"
+  unknown_visits:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].unknown_visits}"
   pairing_mode:
     name: "${i18n.surenethub[language].pairing_mode}"
   unpair_flap:

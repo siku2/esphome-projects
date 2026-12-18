@@ -16,6 +16,7 @@ static const char *const TAG = "surenet_hub";
 
 static constexpr size_t EVENT_QUEUE_LENGTH = 64;
 static constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = 60000;
+static constexpr uint32_t STATS_PUBLISH_INTERVAL_MS = 60000;
 static constexpr uint32_t RESTART_DELAY_MS = 1000;
 // The counter is saved at most once per interval, so a power loss can lose up to this many values.
 static constexpr uint16_t COUNTER_RESTORE_MARGIN = 64;
@@ -51,6 +52,15 @@ void SurenetHub::setup() {
     this->lock_mode_->restore();
   for (Pet *pet : this->pets_)
     pet->setup();
+  if (this->unknown_visits_ != nullptr) {
+    this->unknown_visits_pref_ = this->unknown_visits_->make_entity_preference<uint32_t>();
+    this->unknown_visits_pref_.load(&this->unknown_visit_count_);
+    this->unknown_visits_->publish_state(this->unknown_visit_count_);
+  }
+  this->set_interval(STATS_PUBLISH_INTERVAL_MS, [this]() {
+    for (Pet *pet : this->pets_)
+      pet->tick();
+  });
   if (this->curfew_enabled_ != nullptr)
     this->curfew_enabled_->publish_state(this->curfew_enabled_->get_initial_state_with_restore_mode().value_or(false));
   if (this->pairing_mode_ != nullptr)
@@ -419,8 +429,25 @@ void SurenetHub::handle_pet_event_(const Event &event) {
   }
   if (event.action <= 1 && match != nullptr)
     match->on_movement(event.action == 1, event.time);
-  else if (event.action == 2 && event.side == 1 && match == nullptr && this->unknown_animal_ != nullptr)
+  else if (event.action == 2 && event.side == 0 && match != nullptr)
+    match->on_hesitation();
+  else if (event.action == 2 && event.side == 1 && match == nullptr)
+    this->record_unknown_visit_();
+}
+
+void SurenetHub::record_unknown_visit_() {
+  if (this->unknown_animal_ != nullptr)
     this->unknown_animal_->trigger("detected");
+  if (this->unknown_visits_ != nullptr) {
+    this->unknown_visit_count_++;
+    this->unknown_visits_->publish_state(this->unknown_visit_count_);
+    this->unknown_visits_pref_.save(&this->unknown_visit_count_);
+  }
+}
+
+int64_t SurenetHub::unix_time() const {
+  const ESPTime now = this->time_->now();
+  return now.is_valid() && now.timestamp >= CLOCK_VALID_FROM ? static_cast<int64_t>(now.timestamp) : 0;
 }
 
 }  // namespace esphome::surenet_hub
