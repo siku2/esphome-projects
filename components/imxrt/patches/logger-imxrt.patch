@@ -1,13 +1,31 @@
+diff -ruN a/esphome/const.py b/esphome/const.py
+--- a/esphome/const.py
++++ b/esphome/const.py
+@@ -130,6 +130,7 @@
+ PLATFORM_ESP32 = Platform.ESP32
+ PLATFORM_ESP8266 = Platform.ESP8266
+ PLATFORM_HOST = Platform.HOST
++PLATFORM_IMXRT = "imxrt"
+ PLATFORM_LIBRETINY_OLDSTYLE = Platform.LIBRETINY_OLDSTYLE
+ PLATFORM_LN882X = Platform.LN882X
+ PLATFORM_NRF52 = Platform.NRF52
 diff -ruN a/esphome/components/logger/__init__.py b/esphome/components/logger/__init__.py
 --- a/esphome/components/logger/__init__.py
 +++ b/esphome/components/logger/__init__.py
-@@ -93,6 +93,10 @@
+@@ -24,6 +24,7 @@
+     PLATFORM_BK72XX,
+     PLATFORM_ESP32,
+     PLATFORM_ESP8266,
++    PLATFORM_IMXRT,
+     PLATFORM_LN882X,
+     PLATFORM_NRF52,
+     PLATFORM_RP2,
+@@ -93,6 +94,9 @@
  
  UART_SELECTION_NRF52 = [USB_CDC, UART0]
  
 +# UART0 is the devicetree zephyr,console node
 +UART_SELECTION_IMXRT = [UART0]
-+PLATFORM_IMXRT = "imxrt"
 +
  HARDWARE_UART_TO_UART_SELECTION = {
      UART0: logger_ns.UART_SELECTION_UART0,
@@ -62,7 +80,7 @@ diff -ruN a/esphome/components/logger/__init__.py b/esphome/components/logger/__
          task_log_buffer_size = config[CONF_TASK_LOG_BUFFER_SIZE]
      elif CORE.is_host:
          task_log_buffer_size = 64  # Fixed 64 slots for host
-@@ -651,17 +661,18 @@
+@@ -651,15 +661,16 @@
      if config.get(CONF_EARLY_MESSAGE):
          cg.add_define("USE_LOGGER_EARLY_MESSAGE")
  
@@ -80,11 +98,8 @@ diff -ruN a/esphome/components/logger/__init__.py b/esphome/components/logger/__
 -            if config[CONF_HARDWARE_UART] == UART0:
 +            if CORE.is_nrf52 and config[CONF_HARDWARE_UART] == UART0:
                  zephyr_add_overlay("""&uart0 { status = "okay";};""")
--            if config[CONF_HARDWARE_UART] == UART1:
-+            if CORE.is_nrf52 and config[CONF_HARDWARE_UART] == UART1:
+             if config[CONF_HARDWARE_UART] == UART1:
                  zephyr_add_overlay("""&uart1 { status = "okay";};""")
-             if config[CONF_HARDWARE_UART] == USB_CDC:
-                 cg.add_define("USE_LOGGER_UART_SELECTION_USB_CDC")
 diff -ruN a/esphome/components/logger/logger_zephyr.cpp b/esphome/components/logger/logger_zephyr.cpp
 --- a/esphome/components/logger/logger_zephyr.cpp
 +++ b/esphome/components/logger/logger_zephyr.cpp
@@ -118,17 +133,14 @@ diff -ruN a/esphome/components/logger/task_log_buffer_zephyr.cpp b/esphome/compo
 diff -ruN a/esphome/components/logger/task_log_buffer_zephyr.h b/esphome/components/logger/task_log_buffer_zephyr.h
 --- a/esphome/components/logger/task_log_buffer_zephyr.h
 +++ b/esphome/components/logger/task_log_buffer_zephyr.h
-@@ -11,7 +11,13 @@
+@@ -11,7 +11,11 @@
  // "0x" + 2 hex digits per byte + '\0'
  static constexpr size_t MAX_POINTER_REPRESENTATION = 2 + sizeof(void *) * 2 + 1;
  
--extern __thread bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 +#ifdef USE_IMXRT
-+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-+extern bool non_main_task_recursion_guard_;
++extern bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 +#else
-+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-+extern __thread bool non_main_task_recursion_guard_;
+ extern __thread bool non_main_task_recursion_guard_;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 +#endif
  
  #ifdef USE_ESPHOME_TASK_LOG_BUFFER
