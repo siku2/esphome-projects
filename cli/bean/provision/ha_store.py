@@ -21,7 +21,7 @@ def normalize_url(url: str) -> str:
 def store_path() -> Path:
     base = os.environ.get("XDG_STATE_HOME")
     root = Path(base) if base else Path.home() / ".local" / "state"
-    return root / "esphome-provision" / "ha.json"
+    return root / "bean" / "ha.json"
 
 
 def read_all(path: Path) -> dict[str, dict[str, str]]:

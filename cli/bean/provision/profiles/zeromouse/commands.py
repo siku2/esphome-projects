@@ -101,7 +101,7 @@ def add_subcommands(
     group = subparsers.add_parser(
         "zeromouse",
         help="ZeroMOUSE commands that use the API of an installed device",
-        description="The API key comes from --api-key, from ESPHOME_API_KEY, from Home Assistant (--ha-url or ESPHOME_PROVISION_HA_URL), or from <device>_api_encryption_key in the secrets file.",
+        description="The API key comes from --api-key, from ESPHOME_API_KEY, from Home Assistant (--ha-url or BEAN_HA_URL), or from <device>_api_encryption_key in the secrets file.",
     )
     commands = group.add_subparsers(dest="zeromouse_command", required=True)
 

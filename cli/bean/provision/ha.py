@@ -13,7 +13,7 @@ import aiohttp
 from bean.provision import api, ha_auth, ha_socket
 from bean.provision.common import KEY_ENV, ProvisionError
 
-URL_ENV = "ESPHOME_PROVISION_HA_URL"
+URL_ENV = "BEAN_HA_URL"
 FROM_HA = "Home Assistant"
 
 
