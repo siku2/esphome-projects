@@ -12,7 +12,7 @@ from esphome_provision import api, ha
 from esphome_provision.api import Session, SessionFactory
 from esphome_provision.common import KEY_ENV, ProvisionError
 from esphome_provision.profiles.surenet_hub.values import provision_values
-from esphome_provision.secrets import repo_root
+from esphome_provision.backup import repo_root
 
 PROJECT_NAME = "siku2.surenet-hub"
 LOG_TAG = "surenet_hub"

@@ -6,7 +6,6 @@ from typing import Any
 from esphome_provision.api import SessionFactory
 from esphome_provision.common import ProvisionError
 from esphome_provision.flasher import ChipInfo, Preflight
-from esphome_provision.profiles import ArgumentAdder
 from esphome_provision.profiles.surenet_hub import commands
 
 CHIP = "ESP32-C6"
@@ -16,9 +15,14 @@ class SureNetHubProfile:
     name: str = "surenet-hub"
     project_name: bytes = b"siku2.surenet-hub"
     efuse_names: tuple[str, ...] = ()
+    install_options: tuple[str, ...] = ()
 
-    def add_install_arguments(self, parser: ArgumentAdder) -> None:
+    def add_install_arguments(self, parser: argparse._ArgumentGroup) -> None:
         del parser
+
+    def backup_name(self, args: argparse.Namespace) -> str | None:
+        del args
+        return None
 
     def resume_arguments(self, args: argparse.Namespace) -> list[str]:
         del args
