@@ -61,7 +61,12 @@
                 --replace-fail "in /SDL2 " 'in ''${includedir}/SDL2 '
             '';
           });
-          esphomeUnwrapped = pkgs.esphome;
+          esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
+            patches = (old.patches or [ ]) ++ [
+              ./components/imxrt/patches/logger-imxrt.patch
+              ./components/imxrt/patches/ethernet-zephyr.patch
+            ];
+          });
           # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.
           esphome =
             if pkgs.stdenv.hostPlatform.isLinux then

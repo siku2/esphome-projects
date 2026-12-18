@@ -15,7 +15,7 @@ packages:
 
 external_components:
 - source: "${components_source}"
-  components: ["imxrt", "ethernet", "logger"]
+  components: ["imxrt"]
 
 debug: !remove
 
@@ -23,6 +23,7 @@ text_sensor:
 - id: !remove "base_debug"
 
 ethernet:
+  type: ZEPHYR
 
 socket:
   implementation: "bsd_sockets"

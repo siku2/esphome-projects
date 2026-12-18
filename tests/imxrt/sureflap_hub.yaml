@@ -6,7 +6,7 @@ external_components:
   - source:
       type: local
       path: ../../components
-    components: [imxrt, ethernet, logger]
+    components: [imxrt]
 
 imxrt:
   board: sureflap_hub
@@ -15,6 +15,7 @@ imxrt:
 logger:
 
 ethernet:
+  type: ZEPHYR
 
 api:
   encryption: {}

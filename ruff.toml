@@ -1,5 +1,4 @@
-# components/logger is a copy of the ESPHome logger. Keep it close to upstream.
-extend-exclude = [".ruff_cache", "components/logger"]
+extend-exclude = [".ruff_cache"]
 src = [".", "simulator", "tools/esphome-provision/src"]
 # Otherwise a path named on the command line is linted even when excluded.
 force-exclude = true
