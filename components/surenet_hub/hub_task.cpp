@@ -20,12 +20,22 @@ static constexpr uint64_t RADIO_RETRY_US = 5000000;
 static int64_t unix_now() { return static_cast<int64_t>(::time(nullptr)); }
 static bool time_valid() { return unix_now() >= MIN_VALID_TIME; }
 
+static void log_record(const char *direction, const surenet::Record &record) {
+  char hex[2 * 48 + 1];
+  ESP_LOGD(TAG, "%s record %02x, counter %u, time %+lld s: %s", direction, record.kind, record.counter,
+           static_cast<long long>(surenet::unpack_time(record.time) - unix_now()),
+           format_hex_to(hex, record.data.data(), std::min<size_t>(record.data.size(), 48)));
+}
+
 HubTask::HubTask(const HubSettings &settings, task_util::LoopInbox<Event> &events)
     : settings_(settings),
       events_(events),
       hub_(settings.hub, *this, *this, *this),
       flap_(
           [this](uint16_t cmd, std::vector<uint8_t> body) {
+            surenet::Record record;
+            if (surenet::decode_record(body.data(), body.size(), record))
+              log_record("TX", record);
             return this->hub_.queue_app_message(this->settings_.flap_eui, cmd, body);
           },
           []() { return unix_now(); }, this) {
@@ -220,6 +230,10 @@ void HubTask::random_key(surenet::Key16 &out) {
 bool HubTask::on_app_message(const surenet::Eui64 &device, uint16_t cmd, const uint8_t *body, size_t len) {
   if (device != this->settings_.flap_eui)
     return false;
+  std::vector<surenet::Record> records;
+  surenet::parse_chain(body, len, records);
+  for (const surenet::Record &record : records)
+    log_record("RX", record);
   if (cmd == surenet::CMD_FLAP_TO_HUB && !time_valid()) {
     std::vector<surenet::Record> records;
     surenet::parse_chain(body, len, records);
@@ -321,7 +335,7 @@ void HubTask::on_param(const surenet::ParamEcho &param) {
 }
 
 void HubTask::on_tag_entry(const surenet::TagEntry &entry) {
-  ESP_LOGD(TAG, "Tag table echo: slot %u, op %u", entry.slot, entry.op);
+  ESP_LOGD(TAG, "Tag table echo: slot %u, op %u, profile %u", entry.slot, entry.op, entry.profile);
 }
 
 void HubTask::on_device_info(const surenet::DeviceInfo &info) {
