@@ -112,30 +112,31 @@
               owner = "zephyrproject-rtos";
               inherit repo rev hash;
             };
+          zephyrPython = python.withPackages (ps: [
+            ps.west
+            ps.pyelftools
+            ps.pyyaml
+            ps.pykwalify
+            ps.packaging
+            ps.jsonschema
+            ps.colorama
+            ps.intelhex
+            ps.canopen
+            ps.psutil
+            ps.anytree
+            ps.natsort
+            ps.pyserial
+            ps.click
+            ps.cbor2
+            ps.cryptography
+          ]);
           zephyrTools = [
             pkgs.gcc-arm-embedded
             pkgs.cmake
             pkgs.ninja
             pkgs.dtc
             pkgs.gperf
-            (python.withPackages (ps: [
-              ps.west
-              ps.pyelftools
-              ps.pyyaml
-              ps.pykwalify
-              ps.packaging
-              ps.jsonschema
-              ps.colorama
-              ps.intelhex
-              ps.canopen
-              ps.psutil
-              ps.anytree
-              ps.natsort
-              ps.pyserial
-              ps.click
-              ps.cbor2
-              ps.cryptography
-            ]))
+            zephyrPython
           ];
           hubZephyr = pkgs.applyPatches {
             name = "zephyr-4-5-0-patched";
@@ -220,6 +221,18 @@
               '';
             }
           );
+          # The imxrt platform reads the Zephyr tree and toolchain from the environment.
+          esphomeHub = pkgs.writeShellApplication {
+            name = "esphome-hub";
+            runtimeInputs = zephyrTools;
+            text = ''
+              ${lib.concatStrings (
+                lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") hubZephyrEnv
+              )}
+              export ESPHOME_IMXRT_BUILD_PYTHONPATH=${zephyrPython}/${python.sitePackages}
+              exec ${lib.getExe esphome} "$@"
+            '';
+          };
           hubFirstFlash = pkgs.writeShellApplication {
             name = "sureflap-hub-first-flash";
             runtimeInputs = [ python ];
@@ -242,6 +255,7 @@
         {
           inherit hubFirstFlash;
           hubPackages = {
+            esphome-hub = esphomeHub;
             sureflap-hub-zephyr = hubZephyr;
             sureflap-hub-zephyr-modules = hubZephyrModules;
             sureflap-hub-mcuboot = hubMcuboot;
@@ -572,6 +586,7 @@
           esphomeSim,
           esphomeProvision,
           hubZephyrShell,
+          hubPackages,
           ...
         }:
         {
@@ -591,6 +606,7 @@
               validateConfigs
               esphomeSim
               esphomeProvision
+              hubPackages.esphome-hub
               pkgs.esptool
               pkgs.wireshark
             ]
