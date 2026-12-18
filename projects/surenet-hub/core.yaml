@@ -43,7 +43,8 @@ surenet_hub:
     chip: "${i18n.surenethub[language].chip}"
     profile: "${i18n.surenethub[language].profile}"
     inside: "${i18n.surenethub[language].inside}"
-    last_movement: "${i18n.surenethub[language].last_movement}"
+    last_entry: "${i18n.surenethub[language].last_entry}"
+    last_exit: "${i18n.surenethub[language].last_exit}"
   flap_device_id: "surenet_flap_device"
   pets: ${pets}
   provisioned:

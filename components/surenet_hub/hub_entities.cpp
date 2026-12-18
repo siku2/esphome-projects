@@ -122,6 +122,24 @@ void Pet::setup() {
   bool inside;
   if (this->inside_pref_.load(&inside))
     this->inside_->publish_state(inside);
+  this->last_entry_.restore();
+  this->last_exit_.restore();
+}
+
+void Pet::Movement::restore() {
+  this->pref = this->sensor->make_entity_preference<int64_t>();
+  int64_t time;
+  if (this->pref.load(&time))
+    this->show(time);
+}
+
+void Pet::Movement::show(int64_t time) {
+  const time_t seconds = static_cast<time_t>(time);
+  struct tm utc;
+  gmtime_r(&seconds, &utc);
+  char text[sizeof("2000-01-01T00:00:00+00:00")];
+  strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%S+00:00", &utc);
+  this->sensor->publish_state(text);
 }
 
 void Pet::set_chip_text(const std::string &text) {
@@ -156,12 +174,9 @@ void Pet::on_movement(bool inside, int64_t time) {
   ESP_LOGI(TAG, "%s went %s", this->name_, inside ? "in" : "out");
   this->inside_->publish_state(inside);
   this->inside_pref_.save(&inside);
-  const time_t seconds = static_cast<time_t>(time);
-  struct tm utc;
-  gmtime_r(&seconds, &utc);
-  char text[sizeof("2000-01-01T00:00:00+00:00")];
-  strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%S+00:00", &utc);
-  this->last_movement_->publish_state(text);
+  Movement &movement = inside ? this->last_entry_ : this->last_exit_;
+  movement.show(time);
+  movement.pref.save(&time);
 }
 
 }  // namespace esphome::surenet_hub

@@ -68,7 +68,8 @@ CONF_SLOT = "slot"
 CONF_CHIP = "chip"
 CONF_PROFILE = "profile"
 CONF_INSIDE = "inside"
-CONF_LAST_MOVEMENT = "last_movement"
+CONF_LAST_ENTRY = "last_entry"
+CONF_LAST_EXIT = "last_exit"
 CONF_PROVISIONED = "provisioned"
 CONF_FLAP_CONNECTED = "flap_connected"
 CONF_LOCK_MODE = "lock_mode"
@@ -144,7 +145,8 @@ _PET_LABELS_SCHEMA = cv.Schema(
         cv.Optional(CONF_CHIP, default="Chip"): cv.string_strict,
         cv.Optional(CONF_PROFILE, default="Profile"): cv.string_strict,
         cv.Optional(CONF_INSIDE, default="Inside"): cv.string_strict,
-        cv.Optional(CONF_LAST_MOVEMENT, default="Last Movement"): cv.string_strict,
+        cv.Optional(CONF_LAST_ENTRY, default="Last Entry"): cv.string_strict,
+        cv.Optional(CONF_LAST_EXIT, default="Last Exit"): cv.string_strict,
     }
 )
 
@@ -281,14 +283,12 @@ async def _new_pet(
     _set_device(inside_conf, device_id)
     cg.add(pet.set_inside(await binary_sensor.new_binary_sensor(inside_conf)))
 
-    movement_conf = text_sensor.text_sensor_schema(device_class=DEVICE_CLASS_TIMESTAMP)(
-        {
-            CONF_ID: f"{prefix}_last_movement",
-            CONF_NAME: f"{name} {labels[CONF_LAST_MOVEMENT]}",
-        }
-    )
-    _set_device(movement_conf, device_id)
-    cg.add(pet.set_last_movement(await text_sensor.new_text_sensor(movement_conf)))
+    for key, setter in ((CONF_LAST_ENTRY, pet.set_last_entry), (CONF_LAST_EXIT, pet.set_last_exit)):
+        movement_conf = text_sensor.text_sensor_schema(device_class=DEVICE_CLASS_TIMESTAMP)(
+            {CONF_ID: f"{prefix}_{key}", CONF_NAME: f"{name} {labels[key]}"}
+        )
+        _set_device(movement_conf, device_id)
+        cg.add(setter(await text_sensor.new_text_sensor(movement_conf)))
     return pet
 
 

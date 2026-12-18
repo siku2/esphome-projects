@@ -85,7 +85,8 @@ class Pet {
   void set_chip(PetChipText *chip) { this->chip_ = chip; }
   void set_profile(PetProfileSelect *profile) { this->profile_ = profile; }
   void set_inside(binary_sensor::BinarySensor *inside) { this->inside_ = inside; }
-  void set_last_movement(text_sensor::TextSensor *last_movement) { this->last_movement_ = last_movement; }
+  void set_last_entry(text_sensor::TextSensor *sensor) { this->last_entry_.sensor = sensor; }
+  void set_last_exit(text_sensor::TextSensor *sensor) { this->last_exit_.sensor = sensor; }
 
   const char *name() const { return this->name_; }
   uint8_t slot() const { return this->slot_; }
@@ -105,7 +106,14 @@ class Pet {
   PetChipText *chip_{nullptr};
   PetProfileSelect *profile_{nullptr};
   binary_sensor::BinarySensor *inside_{nullptr};
-  text_sensor::TextSensor *last_movement_{nullptr};
+  struct Movement {
+    text_sensor::TextSensor *sensor{nullptr};
+    ESPPreferenceObject pref;
+    void restore();
+    void show(int64_t time);
+  };
+  Movement last_entry_;
+  Movement last_exit_;
   ESPPreferenceObject inside_pref_;
   surenet::TagCode tag_{};
   bool has_tag_{false};
