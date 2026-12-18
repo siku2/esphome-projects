@@ -20,7 +20,7 @@ struct ChipPreference {
 };
 
 void LockModeSelect::restore() {
-  this->pref_ = this->make_entity_preference<size_t>();
+  this->pref_ = make_stable_preference<size_t>("lock_mode");
   size_t index;
   if (this->pref_.load(&index) && this->has_index(index)) {
     this->confirmed_ = index;
@@ -48,7 +48,7 @@ void LockModeSelect::control(size_t index) {
 }
 
 void PetProfileSelect::restore() {
-  this->pref_ = this->make_entity_preference<size_t>();
+  this->pref_ = make_stable_preference<size_t>(this->parent_->key("profile"));
   size_t index = 0;
   if (!this->pref_.load(&index) || !this->has_index(index))
     index = 0;
@@ -62,7 +62,7 @@ void PetProfileSelect::control(size_t index) {
 }
 
 void PetChipText::restore() {
-  this->pref_ = this->make_entity_preference<ChipPreference>();
+  this->pref_ = make_stable_preference<ChipPreference>(this->parent_->key("chip"));
   ChipPreference stored;
   if (this->pref_.load(&stored) && stored.text[CHIP_TEXT_SIZE - 1] == '\0')
     this->publish_state(stored.text);
@@ -82,8 +82,8 @@ void UnpairButton::press_action() { this->parent_->unpair(); }
 void PetToggleButton::press_action() { this->parent_->toggle(); }
 
 #ifdef USE_DATETIME_TIME
-void CurfewTime::restore(uint8_t hour, uint8_t minute) {
-  this->pref_ = this->make_entity_preference<datetime::TimeEntityRestoreState>();
+void CurfewTime::restore(const char *key, uint8_t hour, uint8_t minute) {
+  this->pref_ = make_stable_preference<datetime::TimeEntityRestoreState>(key);
   datetime::TimeEntityRestoreState stored;
   if (this->pref_.load(&stored)) {
     stored.apply(this);
@@ -121,13 +121,13 @@ void Pet::setup() {
     this->tag_ = surenet::encode_tag(id);
     this->has_tag_ = true;
   }
-  this->inside_pref_ = this->inside_->make_entity_preference<bool>();
+  this->inside_pref_ = make_stable_preference<bool>(this->key("inside"));
   bool inside;
   if (this->inside_pref_.load(&inside))
     this->inside_->publish_state(inside);
-  this->last_entry_.restore();
-  this->last_exit_.restore();
-  this->stats_pref_ = this->time_inside_->make_entity_preference<Stats>();
+  this->last_entry_.restore(this->key("last_entry"));
+  this->last_exit_.restore(this->key("last_exit"));
+  this->stats_pref_ = make_stable_preference<Stats>(this->key("stats"));
   this->stats_pref_.load(&this->stats_);
   this->publish_stats_(this->hub_->unix_time());
 }
@@ -177,8 +177,8 @@ void Pet::tick() {
     this->save_stats_();
 }
 
-void Pet::Movement::restore() {
-  this->pref = this->sensor->make_entity_preference<int64_t>();
+void Pet::Movement::restore(const std::string &key) {
+  this->pref = make_stable_preference<int64_t>(key);
   int64_t time;
   if (this->pref.load(&time))
     this->show(time);

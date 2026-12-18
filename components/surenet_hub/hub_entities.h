@@ -22,6 +22,11 @@ namespace esphome::surenet_hub {
 class SurenetHub;
 class Pet;
 
+/// Preferences keyed by a fixed name, so that renaming an entity keeps its value.
+template<typename T> ESPPreferenceObject make_stable_preference(const std::string &key) {
+  return global_preferences->make_preference<T>(fnv1_hash("surenet_hub." + key));
+}
+
 class LockModeSelect : public select::Select, public Parented<SurenetHub> {
  public:
   void restore();
@@ -73,7 +78,7 @@ template<void (SurenetHub::*Handler)(bool)> class HubSwitch : public switch_::Sw
 #ifdef USE_DATETIME_TIME
 class CurfewTime : public datetime::TimeEntity, public Parented<SurenetHub> {
  public:
-  void restore(uint8_t hour, uint8_t minute);
+  void restore(const char *key, uint8_t hour, uint8_t minute);
 
  protected:
   void control(const datetime::TimeCall &call) override;
@@ -100,6 +105,7 @@ class Pet {
   void set_prey(sensor::Sensor *sensor) { this->prey_ = sensor; }
 
   const char *name() const { return this->name_; }
+  std::string key(const char *what) const { return "pet" + std::to_string(this->slot_) + "." + what; }
   uint8_t slot() const { return this->slot_; }
   bool has_tag() const { return this->has_tag_; }
   const surenet::TagCode &tag() const { return this->tag_; }
@@ -125,7 +131,7 @@ class Pet {
   struct Movement {
     text_sensor::TextSensor *sensor{nullptr};
     ESPPreferenceObject pref;
-    void restore();
+    void restore(const std::string &key);
     void show(int64_t time);
   };
   Movement last_entry_;

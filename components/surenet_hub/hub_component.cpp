@@ -54,7 +54,7 @@ void SurenetHub::setup() {
   for (Pet *pet : this->pets_)
     pet->setup();
   if (this->unknown_visits_ != nullptr) {
-    this->unknown_visits_pref_ = this->unknown_visits_->make_entity_preference<uint32_t>();
+    this->unknown_visits_pref_ = make_stable_preference<uint32_t>("unknown_visits");
     this->unknown_visits_pref_.load(&this->unknown_visit_count_);
     this->unknown_visits_->publish_state(this->unknown_visit_count_);
   }
@@ -72,9 +72,9 @@ void SurenetHub::setup() {
     this->flap_connected_->publish_state(false);
 #ifdef USE_DATETIME_TIME
   if (this->curfew_lock_time_ != nullptr)
-    this->curfew_lock_time_->restore(22, 0);
+    this->curfew_lock_time_->restore("curfew_lock", 22, 0);
   if (this->curfew_unlock_time_ != nullptr)
-    this->curfew_unlock_time_->restore(6, 0);
+    this->curfew_unlock_time_->restore("curfew_unlock", 6, 0);
 #endif
 
   this->disable_loop();
