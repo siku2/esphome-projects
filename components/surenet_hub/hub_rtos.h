@@ -1,14 +1,8 @@
 #pragma once
 
-#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+#ifdef USE_ZEPHYR
 
-#ifdef USE_ESP32
-#include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
-#include <freertos/task.h>
-#else
 #include <zephyr/kernel.h>
-#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -37,12 +31,8 @@ class TaskQueue {
   bool receive(TaskItem &item, int64_t timeout_ms);
 
  protected:
-#ifdef USE_ESP32
-  QueueHandle_t queue_{nullptr};
-#else
   k_msgq queue_;
   alignas(8) uint8_t storage_[LENGTH * sizeof(TaskItem)];
-#endif
 };
 
 /// Starts the one hub thread. On Zephyr the stack is static, so call it once.

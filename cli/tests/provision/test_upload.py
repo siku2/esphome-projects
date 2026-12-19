@@ -49,3 +49,13 @@ def test_missing_firmware_is_an_error(
     )
     with pytest.raises(ProvisionError, match="Firmware not found"):
         upload.cmd_upload(args)
+
+
+def test_default_firmware_falls_back_to_the_imxrt_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    image = tmp_path / "devices/.esphome/build/bean-hub/.pioenvs/bean-hub/firmware.bin"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"x")
+    assert upload.default_firmware("bean-hub") == image.relative_to(tmp_path)

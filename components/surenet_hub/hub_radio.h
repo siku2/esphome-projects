@@ -1,14 +1,8 @@
 #pragma once
 
-#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+#ifdef USE_ZEPHYR
 
-#ifdef USE_ESP32
-#include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
-#include <freertos/semphr.h>
-#else
 #include <zephyr/kernel.h>
-#endif
 
 #include <atomic>
 #include <cstddef>
@@ -19,11 +13,7 @@
 
 namespace esphome::surenet_hub {
 
-#ifdef USE_ESP32
-using RxQueue = QueueHandle_t;
-#else
 using RxQueue = k_msgq *;
-#endif
 
 /// The 802.15.4 radio as a PAN coordinator. Received frames go to a queue from the driver callback.
 class Radio {
@@ -40,10 +30,6 @@ class Radio {
   uint32_t transmit_failures() const { return this->transmit_failures_; }
 
  protected:
-#ifdef USE_ESP32
-  SemaphoreHandle_t transmit_done_{nullptr};
-  uint8_t frame_[1 + MAX_PSDU_LENGTH];
-#endif
   uint32_t transmit_failures_{0};
   std::atomic<bool> running_{false};
 };

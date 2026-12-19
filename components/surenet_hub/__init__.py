@@ -1,6 +1,5 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-import esphome.final_validate as fv
 from esphome.components import (
     binary_sensor,
     button,
@@ -11,16 +10,8 @@ from esphome.components import (
     switch,
     text,
     text_sensor,
-    wifi,
 )
 from esphome.components import time as time_
-from esphome.components.esp32 import (
-    VARIANT_ESP32C5,
-    VARIANT_ESP32C6,
-    add_idf_sdkconfig_option,
-    include_builtin_idf_component,
-    only_on_variant,
-)
 from esphome.const import (
     CONF_CHANNEL,
     CONF_DEVICE_ID,
@@ -120,16 +111,8 @@ CHIP_PATTERN = "^([0-9]{1,4}[.][0-9]{12})?$"
 
 
 def _supported_target(config: ConfigType) -> ConfigType:
-    if CORE.is_esp32:
-        return only_on_variant(supported=[VARIANT_ESP32C5, VARIANT_ESP32C6])(config)
-    if CORE.target_platform == PLATFORM_IMXRT:
-        return config
-    raise cv.Invalid(f"This component does not run on {CORE.target_platform}")
-
-
-def _final_validate(config: ConfigType) -> ConfigType:
-    if CORE.is_esp32 and "wifi" not in fv.full_config.get():
-        raise cv.Invalid("The ESP32 build needs the wifi component")
+    if CORE.target_platform != PLATFORM_IMXRT:
+        raise cv.Invalid(f"This component does not run on {CORE.target_platform}")
     return config
 
 
@@ -283,8 +266,6 @@ CONFIG_SCHEMA = cv.All(
     _supported_target,
 )
 
-FINAL_VALIDATE_SCHEMA = _final_validate
-
 
 def _set_device(conf: ConfigType, device_id) -> None:
     if device_id is not None:
@@ -388,13 +369,7 @@ async def to_code(config: ConfigType) -> None:
     for index, option in enumerate(lock_options):
         cg.add(var.set_lock_mode_option(index, option))
 
-    if CORE.is_esp32:
-        wifi.request_wifi_connect_state_listener()
-        for name in ("ieee802154", "esp_hal_ieee802154", "esp_phy", "esp_coex"):
-            include_builtin_idf_component(name)
-        add_idf_sdkconfig_option("CONFIG_IEEE802154_ENABLED", True)
-    else:
-        _zephyr_radio_options()
+    _zephyr_radio_options()
 
     if conf := config.get(CONF_PROVISIONED):
         cg.add(var.set_provisioned_sensor(await binary_sensor.new_binary_sensor(conf)))

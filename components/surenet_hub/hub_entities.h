@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+#ifdef USE_ZEPHYR
 
 #include <optional>
 #include <string>

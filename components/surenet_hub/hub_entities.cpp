@@ -1,4 +1,4 @@
-#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+#ifdef USE_ZEPHYR
 
 #include "hub_entities.h"
 
