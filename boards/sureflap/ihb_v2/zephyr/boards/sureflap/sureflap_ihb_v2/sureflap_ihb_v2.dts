@@ -39,19 +39,19 @@
 	pwm_leds {
 		compatible = "pwm-leds";
 
-		led1_green: led-1-green {
+		left_ear_green: left-ear-green {
 			pwms = <&flexpwm1_pwm1 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
 		};
 
-		led1_red: led-1-red {
+		left_ear_red: left-ear-red {
 			pwms = <&flexpwm1_pwm2 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
 		};
 
-		led2_green: led-2-green {
+		right_ear_green: right-ear-green {
 			pwms = <&flexpwm1_pwm1 1 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
 		};
 
-		led2_red: led-2-red {
+		right_ear_red: right-ear-red {
 			pwms = <&flexpwm1_pwm0 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
 		};
 	};
