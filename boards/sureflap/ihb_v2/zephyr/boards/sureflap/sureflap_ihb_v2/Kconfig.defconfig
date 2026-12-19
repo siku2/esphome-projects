@@ -1,4 +1,4 @@
-if BOARD_SUREFLAP_HUB
+if BOARD_SUREFLAP_IHB_V2
 
 config SOC_EARLY_RESET_HOOK
 	default y
@@ -9,4 +9,4 @@ config BOARD_EARLY_INIT_HOOK
 config ETH_DRIVER
 	default y
 
-endif # BOARD_SUREFLAP_HUB
+endif # BOARD_SUREFLAP_IHB_V2

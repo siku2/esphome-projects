@@ -117,8 +117,8 @@ let
     // {
       ESPHOME_IMXRT_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
     };
-  esphomeHub = pkgs.writeShellApplication {
-    name = "esphome-hub";
+  esphomeImxrt = pkgs.writeShellApplication {
+    name = "esphome-imxrt";
     runtimeInputs = zephyrTools;
     text = ''
       ${lib.concatStrings (
@@ -136,6 +136,6 @@ in
     mcubootSrc
     zephyrEnv
     zephyrTools
-    esphomeHub
+    esphomeImxrt
     ;
 }

@@ -6,7 +6,7 @@ import cbor2
 import pytest
 
 from bean import cli
-from bean.hub import smp
+from bean.ihb_v2 import smp
 
 
 def test_crc16_check_value() -> None:
@@ -72,6 +72,6 @@ def test_echo_sends_a_frame_and_returns_the_reply() -> None:
 
 def test_recover_options() -> None:
     args = cli.build_parser().parse_args(
-        ["hub", "recover", "echo", "hi", "--port", "p"]
+        ["ihb-v2", "recover", "echo", "hi", "--port", "p"]
     )
     assert (args.action, args.argument, args.port) == ("echo", "hi", "p")

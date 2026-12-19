@@ -1,4 +1,4 @@
-/* The 144 pin file keeps every pad that the shared RT1020 gpio nodes list. The hub uses the DAF5B (100 pin) part. */
+/* The 144 pin file keeps every pad that the shared RT1020 gpio nodes list. The iHB v2 uses the DAF5B (100 pin) part. */
 #include <nxp/imxrt/imxrt10xx/pinctrl/mimxrt1021dag5b-pinctrl.dtsi>
 
 &pinctrl {

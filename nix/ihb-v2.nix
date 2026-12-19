@@ -4,7 +4,7 @@
   esphome,
 }:
 let
-  boardDir = ../boards/sureflap/hub;
+  boardDir = ../boards/sureflap/ihb_v2;
   imxrt = import ./imxrt.nix {
     inherit
       pkgs
@@ -18,7 +18,7 @@ let
   mcuboot = pkgs.stdenv.mkDerivation (
     zephyrEnv
     // {
-      name = "sureflap-hub-mcuboot";
+      name = "ihb-v2-mcuboot";
       src = lib.fileset.toSource {
         root = boardDir;
         fileset = boardDir;
@@ -28,7 +28,7 @@ let
       buildPhase = ''
         export HOME=$TMPDIR
         cmake -GNinja -S ${mcubootSrc}/boot/zephyr -B build \
-          -DBOARD=sureflap_hub -DBOARD_ROOT=$PWD/zephyr \
+          -DBOARD=sureflap_ihb_v2 -DBOARD_ROOT=$PWD/zephyr \
           -DEXTRA_CONF_FILE=$PWD/mcuboot/mcuboot.conf \
           -DEXTRA_DTC_OVERLAY_FILE=$PWD/mcuboot/mcuboot.overlay \
           -DUSER_CACHE_DIR=$TMPDIR/cache
@@ -44,10 +44,10 @@ let
 in
 {
   packages = {
-    esphome-hub = imxrt.esphomeHub;
-    sureflap-hub-zephyr = imxrt.zephyr;
-    sureflap-hub-zephyr-modules = imxrt.zephyrModules;
-    sureflap-hub-mcuboot = mcuboot;
+    esphome-imxrt = imxrt.esphomeImxrt;
+    imxrt-zephyr = imxrt.zephyr;
+    imxrt-zephyr-modules = imxrt.zephyrModules;
+    ihb-v2-mcuboot = mcuboot;
   };
   zephyrShell = pkgs.mkShell (
     zephyrEnv

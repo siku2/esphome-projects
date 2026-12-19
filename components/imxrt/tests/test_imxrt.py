@@ -123,16 +123,18 @@ def test_image_size_limit(framework, dts, tmp_path):
 
 def test_build_is_stale_when_inputs_change(framework, tmp_path):
     (tmp_path / "CMakeCache.txt").write_text(
-        "BOARD:STRING=hub\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
+        "BOARD:STRING=board\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
         "ZEPHYR_TOOLCHAIN_VARIANT:STRING=cross-compile\n"
     )
-    args = ("hub", ["/a", "/b"], "cross-compile")
+    args = ("board", ["/a", "/b"], "cross-compile")
     assert not framework._is_stale(tmp_path, False, *args)
     assert framework._is_stale(tmp_path, True, *args)
     assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"], "cross-compile")
-    assert framework._is_stale(tmp_path, False, "hub", ["/a"], "cross-compile")
-    assert framework._is_stale(tmp_path, False, "hub", ["/a", "/b"], "gnuarmemb")
-    assert framework._is_stale(tmp_path / "missing", False, "hub", [], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "board", ["/a"], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "board", ["/a", "/b"], "gnuarmemb")
+    assert framework._is_stale(
+        tmp_path / "missing", False, "board", [], "cross-compile"
+    )
 
 
 CMAKE_LISTS = """\
@@ -146,7 +148,7 @@ set(ESPHOME_LIBRARY_DEFINES "-DUSE_IMXRT;-DNAME=\\"x\\"")
 
 find_package(Zephyr REQUIRED)
 
-project(hub)
+project(board)
 
 file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../src/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/../src/*.c")
 
@@ -181,7 +183,7 @@ def test_generate_cmake_lists(framework):
         patch.object(framework, "lex_cmake_build_flags", return_value=flags),
         patch.object(framework, "write_file_if_changed", side_effect=write),
         patch.object(framework, "COMPAT_DIR", Path("/compat")),
-        patch.object(CORE, "name", "hub"),
+        patch.object(CORE, "name", "board"),
         patch.object(type(CORE), "platformio_libraries", {}, create=True),
         patch.object(
             CORE, "relative_build_path", side_effect=lambda *p: Path("/b").joinpath(*p)

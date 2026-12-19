@@ -1,5 +1,0 @@
-board:
-  name: sureflap_hub
-  full_name: SureFlap Hub
-  socs:
-    - name: mimxrt1021

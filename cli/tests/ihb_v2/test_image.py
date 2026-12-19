@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from bean import cli
-from bean.hub import cli as hub_cli
-from bean.hub import image
+from bean.ihb_v2 import cli as ihb_v2_cli
+from bean.ihb_v2 import image
 
 
 def make_boot() -> bytes:
@@ -115,7 +115,7 @@ def test_flash_image_command(tmp_path: Path) -> None:
     boot.write_bytes(make_boot())
     app.write_bytes(make_app())
     args = cli.build_parser().parse_args(
-        [hub_cli.GROUP, "flash-image", str(boot), str(app), str(out)]
+        [ihb_v2_cli.GROUP, "flash-image", str(boot), str(app), str(out)]
     )
     assert args.run(args) == 0
     assert out.read_bytes() == image.build_image(boot.read_bytes(), app.read_bytes())

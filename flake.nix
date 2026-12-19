@@ -53,7 +53,7 @@
               ;
           };
           inherit (beanPkgs) bean pythonDev nixGL;
-          hub = import ./nix/hub.nix { inherit pkgs lib esphome; };
+          ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib esphome; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
@@ -63,8 +63,8 @@
             treefmt
             validateConfigs
             ;
-          hubPackages = hub.packages;
-          hubZephyrShell = hub.zephyrShell;
+          ihbV2Packages = ihbV2.packages;
+          imxrtZephyrShell = ihbV2.zephyrShell;
           checks = import ./nix/checks.nix {
             inherit
               pkgs
@@ -89,7 +89,7 @@
               pythonDev
               bean
               ;
-            esphomeHub = hub.packages.esphome-hub;
+            esphomeImxrt = ihbV2.packages.esphome-imxrt;
           };
         }
       );
@@ -103,10 +103,10 @@
         {
           esphome,
           bean,
-          hubPackages,
+          ihbV2Packages,
           ...
         }:
-        hubPackages
+        ihbV2Packages
         // {
           inherit esphome bean;
         }
@@ -131,9 +131,9 @@
       );
 
       devShells = forSystems (
-        { defaultShell, hubZephyrShell, ... }:
+        { defaultShell, imxrtZephyrShell, ... }:
         {
-          zephyr-sureflap-hub = hubZephyrShell;
+          zephyr-imxrt = imxrtZephyrShell;
           default = defaultShell;
         }
       );

@@ -1,7 +1,7 @@
 imxrt:
-  board: "sureflap_hub"
+  board: "sureflap_ihb_v2"
   variant: "mimxrt1021"
-  board_root: "../boards/sureflap/hub/zephyr"
+  board_root: "../boards/sureflap/ihb_v2/zephyr"
   confirm_after: "60s"
   revert_after: "5min"
 

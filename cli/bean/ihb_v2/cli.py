@@ -1,4 +1,4 @@
-"""Tools for the SureFlap hub board.
+"""Tools for the SureFlap iHB v2 board.
 
   recover      Talk to the MCUboot serial recovery: echo, list, upload, reset.
   flash-image  Build and check the first-flash image for a SOIC clip programmer.
@@ -12,9 +12,9 @@ from pathlib import Path
 
 import serial  # type: ignore[import-untyped]
 
-from bean.hub import image, smp
+from bean.ihb_v2 import image, smp
 
-GROUP = "hub"
+GROUP = "ihb-v2"
 BAUD = 115200
 
 
@@ -64,7 +64,9 @@ def add_command(
     subparsers: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
     parser = subparsers.add_parser(GROUP, help=__doc__, description=__doc__)
-    commands = parser.add_subparsers(dest="hub_tool", required=True, metavar="command")
+    commands = parser.add_subparsers(
+        dest="ihb_v2_tool", required=True, metavar="command"
+    )
 
     recover = commands.add_parser("recover", help="Use the MCUboot serial recovery")
     recover.add_argument("action", choices=["echo", "list", "upload", "reset"])
