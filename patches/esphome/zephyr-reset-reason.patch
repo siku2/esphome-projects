@@ -1,0 +1,30 @@
+diff -ruN -x __pycache__ a/esphome/components/zephyr/reset_reason.cpp b/esphome/components/zephyr/reset_reason.cpp
+--- a/esphome/components/zephyr/reset_reason.cpp
++++ b/esphome/components/zephyr/reset_reason.cpp
+@@ -23,13 +23,20 @@
+   char *buf = buffer.data();
+   const size_t size = RESET_REASON_BUFFER_SIZE;
+ 
+-  uint32_t cause;
+-  auto ret = hwinfo_get_reset_cause(&cause);
+-  if (ret) {
+-    ESP_LOGE(TAG, "Unable to get reset cause: %d", ret);
+-    buf[0] = '\0';
+-    return buf;
++  // The reset status bits are sticky, so read them once and clear them for the next boot.
++  static bool cause_read = false;
++  static uint32_t cached_cause = 0;
++  if (!cause_read) {
++    auto ret = hwinfo_get_reset_cause(&cached_cause);
++    if (ret) {
++      ESP_LOGE(TAG, "Unable to get reset cause: %d", ret);
++      buf[0] = '\0';
++      return buf;
++    }
++    hwinfo_clear_reset_cause();
++    cause_read = true;
+   }
++  const uint32_t cause = cached_cause;
+   size_t pos = 0;
+ 
+   if (cause == 0) {

@@ -50,6 +50,24 @@
 
   inherit bean;
 
+  test-imxrt =
+    pkgs.runCommand "check-test-imxrt"
+      {
+        nativeBuildInputs = [
+          pythonDev
+          esphomeUnwrapped
+        ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = pythonFiles ../components/imxrt;
+        };
+      }
+      ''
+        cd "$src"
+        HOME=$TMPDIR pytest -q -p no:cacheprovider components/imxrt/tests
+        touch "$out"
+      '';
+
   test-grill-cook =
     pkgs.runCommand "check-test-grill-cook"
       {
@@ -66,6 +84,25 @@
         g++ -std=c++17 -Wall -Wextra -Werror \
           -o cook_model_test "$src/components/grill_cook/tests/cook_model_test.cpp"
         ./cook_model_test
+        touch "$out"
+      '';
+
+  test-surenet-hub =
+    pkgs.runCommand "check-test-surenet-hub"
+      {
+        nativeBuildInputs = [ pkgs.stdenv.cc ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = ../components/surenet_hub;
+        };
+      }
+      ''
+        dir="$src/components/surenet_hub"
+        for test in "$dir"/tests/*_test.cpp; do
+          name="$(basename "$test" .cpp)"
+          g++ -std=c++17 -Wall -Wextra -Werror -o "$name" "$dir"/surenet_*.cpp "$dir"/flap*.cpp "$dir"/hub_rf233.cpp "$test"
+          ./"$name"
+        done
         touch "$out"
       '';
 

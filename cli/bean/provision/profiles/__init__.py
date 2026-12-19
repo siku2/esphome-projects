@@ -40,9 +40,10 @@ class Profile(Protocol):
 
 
 def all_profiles() -> dict[str, Profile]:
+    from bean.provision.profiles.surenet_hub import PROFILE as surenet_hub
     from bean.provision.profiles.zeromouse import PROFILE as zeromouse
 
-    return {zeromouse.name: zeromouse}
+    return {zeromouse.name: zeromouse, surenet_hub.name: surenet_hub}
 
 
 def detect_profile(firmware: bytes) -> Profile | None:

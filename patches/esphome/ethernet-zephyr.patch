@@ -1,0 +1,414 @@
+diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component.h b/esphome/components/ethernet/ethernet_component.h
+--- a/esphome/components/ethernet/ethernet_component.h
++++ b/esphome/components/ethernet/ethernet_component.h
+@@ -30,6 +30,11 @@
+ #endif
+ #endif  // USE_ESP32
+ 
++#ifdef USE_ZEPHYR
++#include <zephyr/net/net_if.h>
++#include <zephyr/net/net_mgmt.h>
++#endif
++
+ #ifdef USE_RP2
+ #if defined(USE_ETHERNET_W5500)
+ #include <W5500lwIP.h>
+@@ -95,6 +100,7 @@
+   ETHERNET_TYPE_YT8531,
+   ETHERNET_TYPE_CH390,
+   ETHERNET_TYPE_KSZ8851SNL,
++  ETHERNET_TYPE_ZEPHYR,
+ };
+ 
+ struct ManualIP {
+@@ -248,6 +254,26 @@
+   void notify_ip_state_listeners_();
+ #endif
+ 
++#ifdef USE_ZEPHYR
++  // Standard layout, so CONTAINER_OF can recover the wrapper from the callback
++  struct NetCallback {
++    struct net_mgmt_event_callback cb;
++    EthernetComponent *parent;
++  };
++  static void net_event_(struct net_mgmt_event_callback *cb, uint64_t event, struct net_if *iface);
++  void add_net_callback_(NetCallback &callback, uint64_t events);
++  void start_();
++  bool link_up_() const;
++  bool has_ipv4_() const;
++
++  // The board devicetree owns the MAC and PHY
++  struct net_if *iface_{nullptr};
++  NetCallback if_cb_{};
++  NetCallback ipv4_cb_{};
++  NetCallback carrier_cb_{};
++  NetCallback dns_cb_{};
++#endif  // USE_ZEPHYR
++
+ #ifdef USE_ESP32
+   static void eth_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+   static void got_ip_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
+@@ -368,7 +394,7 @@
+ 
+ #ifdef USE_ETHERNET_IP_STATE_LISTENERS
+   StaticVector<EthernetIPStateListener *, ESPHOME_ETHERNET_IP_STATE_LISTENERS> ip_state_listeners_;
+-#ifdef USE_ESP32
++#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+   std::atomic<uint8_t> ip_state_pending_{0};
+ #endif
+ #endif
+diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr.cpp b/esphome/components/ethernet/ethernet_component_zephyr.cpp
+--- a/esphome/components/ethernet/ethernet_component_zephyr.cpp
++++ b/esphome/components/ethernet/ethernet_component_zephyr.cpp
+@@ -0,0 +1,288 @@
++#include "ethernet_component.h"
++
++#if defined(USE_ETHERNET) && defined(USE_ZEPHYR)
++
++#include "esphome/core/application.h"
++#include "esphome/core/log.h"
++
++#include <zephyr/net/dhcpv4.h>
++#include <zephyr/net/dns_resolve.h>
++#include <zephyr/net/ethernet.h>
++#include <zephyr/net/ethernet_mgmt.h>
++#include <zephyr/net/hostname.h>
++
++namespace esphome::ethernet {
++
++ESPHOME_LOG_TAG(TAG, "ethernet");
++
++static network::IPAddress to_ip_address(const struct net_in_addr &addr) {
++  return network::IPAddress(addr.s4_addr[0], addr.s4_addr[1], addr.s4_addr[2], addr.s4_addr[3]);
++}
++
++#ifdef USE_ETHERNET_MANUAL_IP
++static struct net_in_addr to_in_addr(const network::IPAddress &ip) {
++  const struct net_in6_addr mapped = ip;
++  struct net_in_addr addr{};
++  addr.s_addr = mapped.s6_addr32[3];
++  return addr;
++}
++#endif
++
++void EthernetComponent::net_event_(struct net_mgmt_event_callback *cb, uint64_t event, struct net_if *iface) {
++  // Runs in the net_mgmt thread. The main loop does the work.
++  EthernetComponent *self = CONTAINER_OF(cb, NetCallback, cb)->parent;
++  // DNS events carry no interface
++  if (iface != nullptr && iface != self->iface_) {
++    return;
++  }
++#ifdef USE_ETHERNET_IP_STATE_LISTENERS
++  self->ip_state_pending_.store(1, std::memory_order_release);
++#endif
++  self->enable_loop_soon_any_context();
++}
++
++void EthernetComponent::add_net_callback_(NetCallback &callback, uint64_t events) {
++  callback.parent = this;
++  net_mgmt_init_event_callback(&callback.cb, net_event_, events);
++  net_mgmt_add_event_callback(&callback.cb);
++}
++
++bool EthernetComponent::link_up_() const {
++  return this->iface_ != nullptr && net_if_is_up(this->iface_) && net_if_is_carrier_ok(this->iface_);
++}
++
++bool EthernetComponent::has_ipv4_() const {
++  return this->iface_ != nullptr && net_if_ipv4_get_global_addr(this->iface_, NET_ADDR_PREFERRED) != nullptr;
++}
++
++void EthernetComponent::start_() {
++  int err = net_if_up(this->iface_);
++  if (err != 0 && err != -EALREADY) {
++    ESP_LOGE(TAG, "Bringing the interface up failed: %d", err);
++    return;
++  }
++#ifdef USE_ETHERNET_MANUAL_IP
++  const ManualIP manual_ip = load_manual_ip();
++  struct net_in_addr addr = to_in_addr(manual_ip.static_ip);
++  struct net_in_addr gateway = to_in_addr(manual_ip.gateway);
++  struct net_in_addr subnet = to_in_addr(manual_ip.subnet);
++  if (net_if_ipv4_addr_add(this->iface_, &addr, NET_ADDR_MANUAL, 0) == nullptr) {
++    ESP_LOGE(TAG, "Adding the IP address failed");
++  }
++  if (!net_if_ipv4_set_netmask_by_addr(this->iface_, &addr, &subnet)) {
++    ESP_LOGW(TAG, "Setting the subnet mask failed");
++  }
++  net_if_ipv4_set_gw(this->iface_, &gateway);
++
++  struct net_sockaddr_in dns[2]{};
++  const struct net_sockaddr *servers[3]{};
++  size_t count = 0;
++  for (const network::IPAddress &ip : {manual_ip.dns1, manual_ip.dns2}) {
++    if (ip.is_set()) {
++      dns[count].sin_family = NET_AF_INET;
++      dns[count].sin_addr = to_in_addr(ip);
++      servers[count] = reinterpret_cast<const struct net_sockaddr *>(&dns[count]);
++      count++;
++    }
++  }
++  if (count != 0) {
++    err = dns_resolve_reconfigure(dns_resolve_get_default(), nullptr, servers, DNS_SOURCE_MANUAL);
++    if (err < 0) {
++      ESP_LOGE(TAG, "Setting the DNS servers failed: %d", err);
++    }
++  }
++#else
++  net_dhcpv4_start(this->iface_);
++#endif
++}
++
++void EthernetComponent::setup() {
++  this->iface_ = net_if_get_first_by_type(&NET_L2_GET_NAME(ETHERNET));
++  if (this->iface_ == nullptr) {
++    ESP_LOGE(TAG, "No Ethernet interface");
++    this->mark_failed();
++    return;
++  }
++
++  // The interface stays down until start_() because of ETH_NET_IF_NO_AUTO_START
++  const std::string &name = App.get_name();
++  int err = net_hostname_set(name.c_str(), name.size());
++  if (err < 0) {
++    ESP_LOGW(TAG, "Setting the hostname failed: %d", err);
++  }
++  if (this->fixed_mac_.has_value()) {
++    err = net_if_set_link_addr(this->iface_, this->fixed_mac_->data(), MAC_ADDRESS_SIZE, NET_LINK_ETHERNET);
++    if (err != 0) {
++      ESP_LOGW(TAG, "Setting the MAC address failed: %d", err);
++    }
++  }
++
++  this->add_net_callback_(this->if_cb_, NET_EVENT_IF_UP | NET_EVENT_IF_DOWN);
++  this->add_net_callback_(this->ipv4_cb_, NET_EVENT_IPV4_ADDR_ADD | NET_EVENT_IPV4_ADDR_DEL);
++  this->add_net_callback_(this->carrier_cb_, NET_EVENT_ETHERNET_CARRIER_ON | NET_EVENT_ETHERNET_CARRIER_OFF);
++  this->add_net_callback_(this->dns_cb_,
++                          NET_EVENT_DNS_SERVER_ADD | NET_EVENT_DNS_SERVER_DEL | NET_EVENT_DNS_SERVERS_RECONFIGURED);
++
++  if (!this->enable_on_boot_) {
++    ESP_LOGCONFIG(TAG, "Skipping init (enable_on_boot: false)");
++    this->disabled_ = true;
++    return;
++  }
++  this->start_();
++}
++
++void EthernetComponent::loop() {
++#ifdef USE_ETHERNET_IP_STATE_LISTENERS
++  if (this->ip_state_pending_.exchange(0, std::memory_order_acq_rel) != 0) {
++    this->notify_ip_state_listeners_();
++  }
++#endif
++
++  const bool link = this->link_up_();
++  const bool has_ip = link && this->has_ipv4_();
++  const EthernetComponentState target = !link    ? EthernetComponentState::STOPPED
++                                        : has_ip ? EthernetComponentState::CONNECTED
++                                                 : EthernetComponentState::CONNECTING;
++  const EthernetComponentState previous = this->state_;
++  if (target != previous) {
++    this->state_ = target;
++    switch (target) {
++      case EthernetComponentState::STOPPED:
++        if (previous == EthernetComponentState::CONNECTED) {
++          ESP_LOGW(TAG, "Connection lost");
++        } else {
++          ESP_LOGI(TAG, "Stopped connection");
++        }
++        break;
++      case EthernetComponentState::CONNECTING:
++        if (previous == EthernetComponentState::CONNECTED) {
++          ESP_LOGW(TAG, "Connection lost; waiting for an IP address");
++        } else {
++          ESP_LOGI(TAG, "Starting connection");
++        }
++        this->status_set_warning(LOG_STR("waiting for IP configuration"));
++        break;
++      case EthernetComponentState::CONNECTED:
++        ESP_LOGI(TAG, "Connected");
++        this->dump_connect_params_();
++        this->status_clear_warning();
++#ifdef USE_ETHERNET_CONNECT_TRIGGER
++        this->connect_trigger_.trigger();
++#endif
++        break;
++    }
++#ifdef USE_ETHERNET_DISCONNECT_TRIGGER
++    if (previous == EthernetComponentState::CONNECTED) {
++      this->disconnect_trigger_.trigger();
++    }
++#endif
++  }
++  // The next change arrives as a net_mgmt event
++  this->disable_loop();
++}
++
++void EthernetComponent::dump_config() {
++  ESP_LOGCONFIG(TAG,
++                "Ethernet:\n"
++                "  Connected: %s",
++                YESNO(this->is_connected()));
++  this->dump_connect_params_();
++}
++
++void EthernetComponent::dump_connect_params_() {
++  if (this->iface_ == nullptr) {
++    return;
++  }
++  char ip_buf[network::IP_ADDRESS_BUFFER_SIZE];
++  char subnet_buf[network::IP_ADDRESS_BUFFER_SIZE];
++  char gateway_buf[network::IP_ADDRESS_BUFFER_SIZE];
++  char dns1_buf[network::IP_ADDRESS_BUFFER_SIZE];
++  char dns2_buf[network::IP_ADDRESS_BUFFER_SIZE];
++  char mac_buf[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
++  network::IPAddress subnet;
++  if (const struct net_in_addr *ip4 = net_if_ipv4_get_global_addr(this->iface_, NET_ADDR_PREFERRED)) {
++    subnet = to_ip_address(net_if_ipv4_get_netmask_by_addr(this->iface_, ip4));
++  }
++  ESP_LOGCONFIG(TAG,
++                "  IP Address: %s\n"
++                "  Hostname: '%s'\n"
++                "  Subnet: %s\n"
++                "  Gateway: %s\n"
++                "  DNS1: %s\n"
++                "  DNS2: %s\n"
++                "  MAC Address: %s",
++                this->get_ip_addresses()[0].str_to(ip_buf), App.get_name().c_str(), subnet.str_to(subnet_buf),
++                to_ip_address(net_if_ipv4_get_gw(this->iface_)).str_to(gateway_buf),
++                this->get_dns_address(0).str_to(dns1_buf), this->get_dns_address(1).str_to(dns2_buf),
++                this->get_eth_mac_address_pretty_into_buffer(mac_buf));
++}
++
++network::IPAddresses EthernetComponent::get_ip_addresses() {
++  network::IPAddresses addresses;
++  if (!this->link_up_()) {
++    return addresses;
++  }
++  if (const struct net_in_addr *ip4 = net_if_ipv4_get_global_addr(this->iface_, NET_ADDR_PREFERRED)) {
++    addresses[0] = to_ip_address(*ip4);
++  }
++#if USE_NETWORK_IPV6
++  if (const struct net_in6_addr *ip6 = net_if_ipv6_get_ll(this->iface_, NET_ADDR_PREFERRED)) {
++    addresses[1] = network::IPAddress(ip6);
++  }
++#endif
++  return addresses;
++}
++
++network::IPAddress EthernetComponent::get_dns_address(uint8_t num) {
++  struct dns_resolve_context *ctx = dns_resolve_get_default();
++  if (ctx == nullptr || num >= DNS_RESOLVER_MAX_SERVERS) {
++    return {};
++  }
++  const struct net_sockaddr &server = ctx->servers[num].dns_server;
++  if (server.sa_family != NET_AF_INET) {
++    return {};
++  }
++  return to_ip_address(net_sin(&server)->sin_addr);
++}
++
++void EthernetComponent::get_eth_mac_address_raw(uint8_t *mac) {
++  struct net_linkaddr *addr = this->iface_ != nullptr ? net_if_get_link_addr(this->iface_) : nullptr;
++  if (addr != nullptr && addr->len == MAC_ADDRESS_SIZE) {
++    memcpy(mac, addr->addr, MAC_ADDRESS_SIZE);
++  } else {
++    memset(mac, 0, MAC_ADDRESS_SIZE);
++  }
++}
++
++const char *EthernetComponent::get_eth_mac_address_pretty_into_buffer(
++    std::span<char, MAC_ADDRESS_PRETTY_BUFFER_SIZE> buf) {
++  uint8_t mac[MAC_ADDRESS_SIZE];
++  this->get_eth_mac_address_raw(mac);
++  format_mac_addr_upper(mac, buf.data());
++  return buf.data();
++}
++
++void EthernetComponent::enable() {
++  if (!this->disabled_ || this->iface_ == nullptr) {
++    return;
++  }
++  this->disabled_ = false;
++  this->start_();
++}
++
++bool EthernetComponent::powerdown() {
++  this->disable();
++  return true;
++}
++
++void EthernetComponent::disable() {
++  if (this->disabled_ || this->iface_ == nullptr) {
++    return;
++  }
++  this->disabled_ = true;
++  net_if_down(this->iface_);
++}
++
++}  // namespace esphome::ethernet
++
++#endif  // USE_ETHERNET && USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/components/ethernet/__init__.py
+--- a/esphome/components/ethernet/__init__.py
++++ b/esphome/components/ethernet/__init__.py
+@@ -138,6 +138,7 @@
+     "YT8531",
+     "CH390",
+     "KSZ8851SNL",
++    "ZEPHYR",
+     prefix="ETHERNET_TYPE_",
+ )
+ 
+@@ -552,6 +553,7 @@
+             "LAN8670": RMII_SCHEMA,
+             "GENERIC": GENERIC_SCHEMA,
+             "YT8531": GENERIC_SCHEMA,
++            "ZEPHYR": cv.All(BASE_SCHEMA, cv.only_with_framework("zephyr")),
+         },
+         upper=True,
+     ),
+@@ -668,6 +670,8 @@
+         await _to_code_esp32(var, config)
+     elif CORE.is_rp2:
+         await _to_code_rp2040(var, config)
++    elif CORE.using_zephyr:
++        await _to_code_zephyr(config)
+ 
+     cg.add(var.set_type(ETHERNET_TYPES[config[CONF_TYPE]]))
+     add_use_address(var, config[CONF_USE_ADDRESS])
+@@ -805,6 +809,34 @@
+     cg.add_library(_RP2_SPI_LIBRARIES[config[CONF_TYPE]], None)
+ 
+ 
++async def _to_code_zephyr(config: ConfigType) -> None:
++    """The link, PHY and MAC come from the board devicetree."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    # ESPHome keeps IP addresses as in6_addr, so IPv6 stays on in the stack
++    for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
++        zephyr_add_prj_conf(option, True)
++    # DHCP, DNS, mDNS and the OTA listener hold contexts too. Each API client needs one more.
++    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 12)
++    zephyr_add_prj_conf("NET_MAX_CONN", 8)
++    zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
++    zephyr_add_prj_conf("NET_PKT_TX_COUNT", 16)
++    zephyr_add_prj_conf("NET_BUF_RX_COUNT", 32)
++    zephyr_add_prj_conf("NET_BUF_TX_COUNT", 32)
++    zephyr_add_prj_conf("NET_TCP_MAX_RECV_WINDOW_SIZE", 2920)
++    zephyr_add_prj_conf("NET_TCP_MAX_SEND_WINDOW_SIZE", 2920)
++    zephyr_add_prj_conf("NET_L2_ETHERNET", True)
++    zephyr_add_prj_conf("NET_MGMT", True)
++    zephyr_add_prj_conf("NET_MGMT_EVENT", True)
++    zephyr_add_prj_conf("NET_HOSTNAME_ENABLE", True)
++    zephyr_add_prj_conf("NET_HOSTNAME_DYNAMIC", True)
++    zephyr_add_prj_conf("DNS_RESOLVER", True)
++    # setup() brings the interface up after it sets the hostname and MAC
++    zephyr_add_prj_conf("ETH_NET_IF_NO_AUTO_START", True)
++    if CONF_MANUAL_IP not in config:
++        zephyr_add_prj_conf("NET_DHCPV4", True)
++
++
+ def _final_validate_rmii_pins(config: ConfigType) -> None:
+     """Validate that RMII pins are not used by other components."""
+     if not CORE.is_esp32:

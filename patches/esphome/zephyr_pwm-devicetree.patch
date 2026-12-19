@@ -1,0 +1,110 @@
+diff -ruN -x __pycache__ a/esphome/components/zephyr_pwm/output.py b/esphome/components/zephyr_pwm/output.py
+--- a/esphome/components/zephyr_pwm/output.py
++++ b/esphome/components/zephyr_pwm/output.py
+@@ -1,4 +1,5 @@
+ from dataclasses import dataclass, field
++import re
+ from typing import Any
+ 
+ from esphome import pins
+@@ -28,6 +29,18 @@
+ )
+ validate_frequency = cv.All(cv.frequency, cv.float_range(min=3.815, max=1e7))
+ 
++CONF_PWM = "pwm"
++NODE_LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
++
++
++def node_label(value: object) -> str:
++    value = cv.string_strict(value)
++    if not NODE_LABEL.fullmatch(value):
++        raise cv.Invalid(
++            "Use the devicetree node label with dashes written as underscores"
++        )
++    return value
++
+ 
+ def _pin_schema(value: Any) -> ConfigType:
+     value = pins.internal_gpio_output_pin_schema(value)
+@@ -36,15 +49,33 @@
+     return value
+ 
+ 
++
++
++def _validate_source(config: ConfigType) -> ConfigType:
++    """A pin needs nRF52. A devicetree node label works on any Zephyr platform."""
++    if CONF_PWM in config:
++        for key in (CONF_PIN, CONF_FREQUENCY):
++            if key in config:
++                raise cv.Invalid(
++                    f"'{key}' cannot be used with '{CONF_PWM}', the devicetree sets it",
++                    path=[key],
++                )
++        return config
++    cv.only_on_nrf52(config)
++    return {CONF_FREQUENCY: validate_frequency("1kHz"), **config}
++
++
+ CONFIG_SCHEMA = cv.All(
+     output.FLOAT_OUTPUT_SCHEMA.extend(
+         {
+             cv.Required(CONF_ID): cv.declare_id(ZephyrPWMChannel),
+-            cv.Required(CONF_PIN): _pin_schema,
+-            cv.Optional(CONF_FREQUENCY, default="1kHz"): validate_frequency,
++            cv.Optional(CONF_PIN): _pin_schema,
++            cv.Optional(CONF_PWM): node_label,
++            cv.Optional(CONF_FREQUENCY): validate_frequency,
+         }
+     ).extend(cv.COMPONENT_SCHEMA),
+-    cv.only_on_nrf52,
++    cv.has_exactly_one_key(CONF_PIN, CONF_PWM),
++    _validate_source,
+ )
+ 
+ PWM_BLOCK_COUNT = 4
+@@ -72,6 +103,8 @@
+ def _allocate_blocks() -> None:
+     pwm_blocks: list[PWMBlock] = []
+     for cfg in fv.platform_entries(domain=OUTPUT_DOMAIN, platform=DOMAIN):
++        if CONF_PIN not in cfg:
++            continue
+         pin_number = cfg[CONF_PIN][CONF_NUMBER]
+         period_ns = int(1e9 / cfg[CONF_FREQUENCY])
+         pwm_block = next(
+@@ -148,6 +181,14 @@
+ 
+ async def to_code(config: ConfigType) -> None:
+     zephyr_add_prj_conf("PWM", True)
++    if CONF_PWM in config:
++        var = cg.new_Pvariable(
++            config[CONF_ID],
++            cg.RawExpression(f"PWM_DT_SPEC_GET(DT_NODELABEL({config[CONF_PWM]}))"),
++        )
++        await cg.register_component(var, config)
++        await output.register_output(var, config)
++        return
+     pin = config[CONF_PIN]
+     pwm_blocks: list[PWMBlock] = _get_data().pwm_blocks
+     pwm_block = next(
+diff -ruN -x __pycache__ a/esphome/components/zephyr_pwm/zephyr_pwm.h b/esphome/components/zephyr_pwm/zephyr_pwm.h
+--- a/esphome/components/zephyr_pwm/zephyr_pwm.h
++++ b/esphome/components/zephyr_pwm/zephyr_pwm.h
+@@ -5,6 +5,7 @@
+ #include "esphome/components/output/float_output.h"
+ 
+ #include <zephyr/device.h>
++#include <zephyr/drivers/pwm.h>
+ 
+ namespace esphome::zephyr_pwm {
+ 
+@@ -12,6 +13,9 @@
+  public:
+   explicit ZephyrPWMChannel(const struct device *device, uint8_t channel, bool pin_inverted, uint32_t period_ns)
+       : device_(device), channel_(channel), pin_inverted_(pin_inverted), period_ns_(period_ns) {}
++  /// Channel, period and polarity from a devicetree pwms entry
++  explicit ZephyrPWMChannel(const pwm_dt_spec &spec)
++      : ZephyrPWMChannel(spec.dev, spec.channel, (spec.flags & PWM_POLARITY_INVERTED) != 0, spec.period) {}
+ 
+   void setup() override;
+   void dump_config() override;

@@ -1,0 +1,10 @@
+--- a/soc/nxp/imxrt/imxrt10xx/Kconfig	2026-12-19 17:16:23.315623904 +0100
++++ b/soc/nxp/imxrt/imxrt10xx/Kconfig	2026-12-19 17:16:23.336354699 +0100
+@@ -31,6 +31,7 @@
+ config SOC_MIMXRT1021
+ 	select CPU_HAS_FPU_DOUBLE_PRECISION
+ 	select CPU_HAS_ARM_MPU
++	select HAS_MCUX_SRC
+ 
+ config SOC_MIMXRT1024
+ 	select CPU_HAS_FPU_DOUBLE_PRECISION

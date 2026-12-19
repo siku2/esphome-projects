@@ -1,0 +1,24 @@
+--- a/boot/zephyr/main.c	2026-12-16 20:11:31.036038781 +0100
++++ b/boot/zephyr/main.c	2026-12-16 20:11:31.055038611 +0100
+@@ -235,6 +235,10 @@
+      defined(CONFIG_BOOT_SWAP_USING_OFFSET) || defined(CONFIG_BOOT_SWAP_USING_MOVE))
+     bool has_upgrade;
+ #endif
++#ifdef CONFIG_BOOT_SERIAL_WAIT_FOR_DFU
++    int timeout_in_ms;
++    uint32_t start;
++#endif
+     FIH_DECLARE(fih_rc, FIH_FAILURE);
+ 
+     MCUBOOT_WATCHDOG_SETUP();
+@@ -347,8 +351,8 @@
+          * initial mcumgr command(s) into our buffers
+          */
+         rc = boot_console_init();
+-        int timeout_in_ms = CONFIG_BOOT_SERIAL_WAIT_FOR_DFU_TIMEOUT;
+-        uint32_t start = k_uptime_get_32();
++        timeout_in_ms = CONFIG_BOOT_SERIAL_WAIT_FOR_DFU_TIMEOUT;
++        start = k_uptime_get_32();
+ 
+ #ifdef CONFIG_MCUBOOT_INDICATION_LED
+         io_led_set(1);

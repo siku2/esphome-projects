@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from bean import sniff
+from bean.ihb_v2 import cli as ihb_v2
 from bean.provision import cli as provision
 from bean.sim import cli as sim
 from bean.voxel_cloud import cli as voxel_cloud
@@ -15,6 +16,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="bean", description="Tools for the ESPHome projects in this repository."
     )
     commands = parser.add_subparsers(dest="tool", required=True, metavar="tool")
+    ihb_v2.add_command(commands)
     sim.add_command(commands)
     provision.add_command(commands)
     sniff.add_command(commands)

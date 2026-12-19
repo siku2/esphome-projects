@@ -1,0 +1,324 @@
+diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
+--- a/esphome/components/esphome/ota/__init__.py
++++ b/esphome/components/esphome/ota/__init__.py
+@@ -362,6 +362,26 @@
+     cg.add_define("USE_OTA_DEFLATE")
+ 
+ 
++def _zephyr_to_code() -> None:
++    """The backend writes the new image to the MCUboot secondary slot."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "FLASH",
++        "FLASH_MAP",
++        "STREAM_FLASH",
++        "IMG_ERASE_PROGRESSIVELY",
++        "PSA_CRYPTO",
++        "MBEDTLS",
++        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
++        "PSA_WANT_ALG_MD5",
++        "PSA_WANT_ALG_SHA_256",
++    ):
++        zephyr_add_prj_conf(option, True)
++    # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
++    zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)
++
++
+ @coroutine_with_priority(CoroPriority.OTA_UPDATES)
+ async def to_code(config: ConfigType) -> None:
+     var = cg.new_Pvariable(config[CONF_ID])
+@@ -387,6 +407,9 @@
+     if not (CORE.is_esp8266 or CORE.is_rp2):
+         enable_deflate()
+ 
++    if CORE.using_zephyr:
++        _zephyr_to_code()
++
+     # One key per device: an api encryption block supplies it (static or
+     # runtime) and offers; the ota block only adds the requirement
+     api_conf = CORE.config.get(CONF_API) or {}
+diff -ruN -x __pycache__ a/esphome/components/md5/md5.cpp b/esphome/components/md5/md5.cpp
+--- a/esphome/components/md5/md5.cpp
++++ b/esphome/components/md5/md5.cpp
+@@ -38,6 +38,24 @@
+ void MD5Digest::calculate() { br_md5_out(&this->ctx_, this->digest_); }
+ #endif  // USE_RP2
+ 
++#ifdef USE_ZEPHYR
++MD5Digest::~MD5Digest() { psa_hash_abort(&this->ctx_); }
++
++void MD5Digest::init() {
++  memset(this->digest_, 0, 16);
++  psa_hash_abort(&this->ctx_);
++  this->ctx_ = PSA_HASH_OPERATION_INIT;
++  psa_hash_setup(&this->ctx_, PSA_ALG_MD5);
++}
++
++void MD5Digest::add(const uint8_t *data, size_t len) { psa_hash_update(&this->ctx_, data, len); }
++
++void MD5Digest::calculate() {
++  size_t hash_length;
++  psa_hash_finish(&this->ctx_, this->digest_, sizeof(this->digest_), &hash_length);
++}
++#endif  // USE_ZEPHYR
++
+ #ifdef USE_HOST
+ MD5Digest::~MD5Digest() {
+   if (this->ctx_) {
+@@ -72,7 +90,7 @@
+     this->calculated_ = true;
+   }
+ }
+-#else
++#elif !defined(USE_ZEPHYR)
+ MD5Digest::~MD5Digest() = default;
+ #endif  // USE_HOST
+ 
+diff -ruN -x __pycache__ a/esphome/components/md5/md5.h b/esphome/components/md5/md5.h
+--- a/esphome/components/md5/md5.h
++++ b/esphome/components/md5/md5.h
+@@ -29,6 +29,11 @@
+ #define MD5_CTX_TYPE LT_MD5_CTX_T
+ #endif
+ 
++#ifdef USE_ZEPHYR
++#include <psa/crypto.h>
++#define MD5_CTX_TYPE psa_hash_operation_t
++#endif
++
+ namespace esphome::md5 {
+ 
+ class MD5Digest final : public HashBase {
+diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/components/ota/__init__.py
+--- a/esphome/components/ota/__init__.py
++++ b/esphome/components/ota/__init__.py
+@@ -27,7 +27,7 @@
+ 
+ def AUTO_LOAD() -> list[str]:
+     components = ["safe_mode"]
+-    if not CORE.using_zephyr:
++    if not CORE.is_nrf52:
+         components.extend(["md5"])
+     if CORE.is_esp32:
+         components.extend(["watchdog"])
+@@ -175,6 +175,13 @@
+ )
+ 
+ 
++def _filter_zephyr_backend_source_files() -> list[str]:
++    uses_backend = CORE.using_zephyr and any(
++        conf.get(CONF_PLATFORM) == CONF_ESPHOME for conf in CORE.config.get(CONF_OTA, [])
++    )
++    return [] if uses_backend else ["ota_backend_zephyr.cpp", "ota_backend_zephyr.h"]
++
++
+ # USE_OTA_SIGNED_VERIFICATION_MULTI_KEY is set only on ESP32/IDF;
+ # USE_OTA_PARTITIONS is set by the esphome OTA platform when
+ # allow_partition_access is enabled.
+@@ -188,4 +195,8 @@
+ 
+ 
+ def FILTER_SOURCE_FILES() -> list[str]:
+-    return _filter_backend_source_files() + _filter_define_source_files()
++    return (
++        _filter_backend_source_files()
++        + _filter_zephyr_backend_source_files()
++        + _filter_define_source_files()
++    )
+diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_factory.h b/esphome/components/ota/ota_backend_factory.h
+--- a/esphome/components/ota/ota_backend_factory.h
++++ b/esphome/components/ota/ota_backend_factory.h
+@@ -14,6 +14,8 @@
+ #include "ota_backend_arduino_libretiny.h"
+ #elif defined(USE_HOST)
+ #include "ota_backend_host.h"
++#elif defined(USE_ZEPHYR)
++#include "ota_backend_zephyr.h"
+ #else
+ // Stub for static analysis when no platform is defined
+ namespace esphome::ota {
+diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/esphome/components/ota/ota_backend_zephyr.cpp
+--- a/esphome/components/ota/ota_backend_zephyr.cpp
++++ b/esphome/components/ota/ota_backend_zephyr.cpp
+@@ -0,0 +1,104 @@
++#ifdef USE_ZEPHYR
++#include "ota_backend_zephyr.h"
++
++#include "esphome/core/hal.h"
++#include "esphome/core/log.h"
++
++#include <zephyr/dfu/mcuboot.h>
++#include <zephyr/storage/flash_map.h>
++
++namespace esphome::ota {
++
++ESPHOME_LOG_TAG(TAG, "ota");
++
++// MCUboot image header magic in flash byte order
++static constexpr uint8_t IMAGE_MAGIC[] = {0x3d, 0xb8, 0xf3, 0x96};
++
++std::unique_ptr<ZephyrOTABackend> make_ota_backend() { return make_unique<ZephyrOTABackend>(); }
++
++OTAResponseTypes ZephyrOTABackend::begin(size_t image_size, OTAType ota_type) {
++  if (!this->lock_.try_acquire())
++    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
++  if (ota_type != OTA_TYPE_UPDATE_APP) {
++    return OTA_RESPONSE_ERROR_UNSUPPORTED_OTA_TYPE;
++  }
++  // After a test boot the secondary slot holds the image to revert to
++  if (!boot_is_img_confirmed()) {
++    ESP_LOGE(TAG, "The running image is not confirmed yet");
++    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
++  }
++
++  arch_feed_wdt();
++  int err = flash_img_init(&this->ctx_);
++  arch_feed_wdt();
++  if (err != 0) {
++    ESP_LOGE(TAG, "flash_img_init failed (err=%d)", err);
++    return OTA_RESPONSE_ERROR_UPDATE_PREPARE;
++  }
++  if (image_size > this->ctx_.stream.available) {
++    ESP_LOGE(TAG, "Image of %zu bytes does not fit into %zu bytes", image_size, this->ctx_.stream.available);
++    this->abort();
++    return OTA_RESPONSE_ERROR_UPDATE_PREPARE;
++  }
++  this->written_ = 0;
++  this->md5_.init();
++  return OTA_RESPONSE_OK;
++}
++
++void ZephyrOTABackend::set_update_md5(const char *expected_md5) {
++  memcpy(this->expected_bin_md5_, expected_md5, 32);
++  this->md5_set_ = true;
++}
++
++OTAResponseTypes ZephyrOTABackend::write(uint8_t *data, size_t len) {
++  if (this->written_ == 0 && len >= sizeof(IMAGE_MAGIC) && memcmp(data, IMAGE_MAGIC, sizeof(IMAGE_MAGIC)) != 0) {
++    return OTA_RESPONSE_ERROR_MAGIC;
++  }
++  arch_feed_wdt();
++  int err = flash_img_buffered_write(&this->ctx_, data, len, false);
++  arch_feed_wdt();
++  if (err != 0) {
++    ESP_LOGE(TAG, "flash_img_buffered_write failed (err=%d)", err);
++    return OTA_RESPONSE_ERROR_WRITING_FLASH;
++  }
++  this->md5_.add(data, len);
++  this->written_ += len;
++  return OTA_RESPONSE_OK;
++}
++
++OTAResponseTypes ZephyrOTABackend::end() {
++  if (this->md5_set_) {
++    this->md5_.calculate();
++    if (!this->md5_.equals_hex(this->expected_bin_md5_)) {
++      this->abort();
++      return OTA_RESPONSE_ERROR_MD5_MISMATCH;
++    }
++  }
++  arch_feed_wdt();
++  int err = flash_img_buffered_write(&this->ctx_, nullptr, 0, true);
++  if (err != 0) {
++    ESP_LOGE(TAG, "Flushing the image failed (err=%d)", err);
++    return OTA_RESPONSE_ERROR_WRITING_FLASH;
++  }
++  err = boot_request_upgrade(BOOT_UPGRADE_TEST);
++  arch_feed_wdt();
++  if (err != 0) {
++    ESP_LOGE(TAG, "boot_request_upgrade failed (err=%d)", err);
++    return OTA_RESPONSE_ERROR_UPDATE_END;
++  }
++  this->lock_.hold_until_reboot();
++  return OTA_RESPONSE_OK;
++}
++
++void ZephyrOTABackend::abort() {
++  if (!this->lock_.is_held())  // refused in begin()
++    return;
++  if (this->ctx_.flash_area != nullptr) {
++    flash_area_close(this->ctx_.flash_area);
++    this->ctx_.flash_area = nullptr;
++  }
++  this->written_ = 0;
++}
++
++}  // namespace esphome::ota
++#endif  // USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.h b/esphome/components/ota/ota_backend_zephyr.h
+--- a/esphome/components/ota/ota_backend_zephyr.h
++++ b/esphome/components/ota/ota_backend_zephyr.h
+@@ -0,0 +1,36 @@
++#pragma once
++#ifdef USE_ZEPHYR
++#include "ota_backend.h"
++
++#include "esphome/components/md5/md5.h"
++#include "esphome/core/defines.h"
++
++#include <zephyr/dfu/flash_img.h>
++
++#include <memory>
++
++namespace esphome::ota {
++
++/// Writes the image to the MCUboot secondary slot and requests a test boot of it.
++class ZephyrOTABackend final {
++ public:
++  OTAResponseTypes begin(size_t image_size, OTAType ota_type = OTA_TYPE_UPDATE_APP);
++  void set_update_md5(const char *md5);
++  OTAResponseTypes write(uint8_t *data, size_t len);
++  OTAResponseTypes end();
++  void abort();
++  static constexpr bool supports_compression() { return false; }
++
++ protected:
++  UpdateLock lock_;
++  flash_img_context ctx_{};
++  md5::MD5Digest md5_;
++  char expected_bin_md5_[32]{};
++  size_t written_{0};
++  bool md5_set_{false};
++};
++
++std::unique_ptr<ZephyrOTABackend> make_ota_backend();
++
++}  // namespace esphome::ota
++#endif  // USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.cpp b/esphome/components/sha256/sha256.cpp
+--- a/esphome/components/sha256/sha256.cpp
++++ b/esphome/components/sha256/sha256.cpp
+@@ -1,7 +1,8 @@
+ #include "sha256.h"
+ 
+ // Only compile SHA256 implementation on platforms that support it
+-#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_HOST)
++#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_HOST) || \
++    defined(USE_ZEPHYR)
+ 
+ #include "esphome/core/helpers.h"
+ #include <cstring>
+diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.h b/esphome/components/sha256/sha256.h
+--- a/esphome/components/sha256/sha256.h
++++ b/esphome/components/sha256/sha256.h
+@@ -3,7 +3,8 @@
+ #include "esphome/core/defines.h"
+ 
+ // Only define SHA256 on platforms that support it
+-#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_HOST)
++#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_HOST) || \
++    defined(USE_ZEPHYR)
+ 
+ #include <cstdint>
+ #include <string>
+@@ -22,6 +23,9 @@
+ #define USE_SHA256_MBEDTLS
+ #include "mbedtls/sha256.h"
+ #endif
++#elif defined(USE_ZEPHYR)
++#define USE_SHA256_PSA
++#include <psa/crypto.h>
+ #elif defined(USE_LIBRETINY)
+ #define USE_SHA256_MBEDTLS
+ #include "mbedtls/sha256.h"

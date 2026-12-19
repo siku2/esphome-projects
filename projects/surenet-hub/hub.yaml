@@ -1,0 +1,76 @@
+substitutions:
+  name: "surenet-hub"
+  friendly_name: "SureNet Hub"
+  flap_name: "Cat Flap"
+  language: "en"
+  pets: []
+  components_source:
+    type: "local"
+    path: "../components"
+
+packages:
+  base: !include ../../base/common.yaml
+  board: !include ../../boards/sureflap/ihb_v2/ihb_v2.yaml
+  core: !include core.yaml
+
+external_components:
+- source: "${components_source}"
+  components: ["imxrt"]
+
+ethernet:
+  type: ZEPHYR
+
+socket:
+  implementation: "bsd_sockets"
+
+api:
+  on_client_connected:
+  - script.execute: "hub_update_ota_password"
+  listen_backlog: 4
+  max_connections: 4
+  max_send_queue: 8
+
+ota:
+- id: "hub_ota"
+  platform: "esphome"
+  password: ""
+
+esphome:
+  on_boot:
+  - priority: -100
+    then:
+    - script.execute: "hub_update_ota_password"
+
+script:
+# Plaintext uploads need the API key as password. Without a key they are open like the API.
+- id: "hub_update_ota_password"
+  then:
+  - lambda: !lambda |-
+      noise::psk_t psk;
+      if (api::load_saved_noise_psk(psk)) {
+        id(hub_ota).set_auth_password(format_hex(psk.data(), psk.size()));
+      } else {
+        id(hub_ota).set_auth_password("");
+      }
+
+time:
+- id: !extend "base_homeassistant_time"
+  timezone: !remove
+
+light:
+- platform: "status_led"
+  name: "${i18n.surenethub[language].led_1_red}"
+  output: "led_1_red"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_1_green}"
+  output: "led_1_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_2_green}"
+  output: "led_2_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].led_2_red}"
+  output: "led_2_red"
+  restore_mode: "ALWAYS_OFF"

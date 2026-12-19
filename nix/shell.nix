@@ -8,6 +8,7 @@
   validateConfigs,
   pythonDev,
   bean,
+  esphomeImxrt,
 }:
 pkgs.mkShell {
   packages = [
@@ -23,6 +24,7 @@ pkgs.mkShell {
     treefmt.config.build.wrapper
     validateConfigs
     bean
+    esphomeImxrt
     pkgs.esptool
     pkgs.wireshark
   ]

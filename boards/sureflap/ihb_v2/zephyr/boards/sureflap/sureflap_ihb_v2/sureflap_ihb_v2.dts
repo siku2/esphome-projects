@@ -1,0 +1,250 @@
+/dts-v1/;
+
+#include <nxp/imxrt/imxrt10xx/nxp_rt1020.dtsi>
+#include "sureflap_ihb_v2-pinctrl.dtsi"
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/memory-controller/nxp,flexram.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+/ {
+	model = "SureFlap iHB v2";
+	compatible = "nxp,mimxrt1021";
+
+	peripherals: memory@40000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x40000000 DT_SIZE_M(4)>;
+		zephyr,memory-region = "PERIPHERALS";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_IO)>;
+	};
+
+	aliases {
+		sw0 = &user_button;
+		mcuboot-button0 = &user_button;
+		watchdog0 = &wdog0;
+	};
+
+	chosen {
+		zephyr,flash-controller = &flash_ctrl;
+		zephyr,flash = &mx25l3233f;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,uart-mcumgr = &lpuart1;
+		zephyr,sram = &ocram;
+		zephyr,itcm = &itcm;
+		zephyr,dtcm = &dtcm;
+		zephyr,console = &lpuart1;
+		zephyr,shell-uart = &lpuart1;
+	};
+
+	/* The channel is 0 for PWMA and 1 for PWMB. The red LEDs are active low. */
+	pwm_leds {
+		compatible = "pwm-leds";
+
+		led1_green: led-1-green {
+			pwms = <&flexpwm1_pwm1 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
+		};
+
+		led1_red: led-1-red {
+			pwms = <&flexpwm1_pwm2 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+		};
+
+		led2_green: led-2-green {
+			pwms = <&flexpwm1_pwm1 1 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
+		};
+
+		led2_red: led-2-red {
+			pwms = <&flexpwm1_pwm0 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+		};
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+
+		user_button: button-0 {
+			label = "Button";
+			gpios = <&gpio3 21 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+};
+
+/*
+ * The fuse default is {O,O,D,D,I,I,O,O}: 64 KB ITCM, 64 KB DTCM, 128 KB OCRAM.
+ * Banks 3 and 5 move to OCRAM. ITCM keeps bank 4 and DTCM keeps bank 2.
+ */
+&flexram {
+	flexram,bank-spec = <FLEXRAM_OCRAM>,
+			    <FLEXRAM_OCRAM>,
+			    <FLEXRAM_DTCM>,
+			    <FLEXRAM_OCRAM>,
+			    <FLEXRAM_ITCM>,
+			    <FLEXRAM_OCRAM>,
+			    <FLEXRAM_OCRAM>,
+			    <FLEXRAM_OCRAM>;
+};
+
+&itcm {
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_FLASH)>;
+	reg = <0x00000000 DT_SIZE_K(32)>;
+};
+
+&dtcm {
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+	reg = <0x20000000 DT_SIZE_K(32)>;
+};
+
+&ocram {
+	reg = <0x20200000 DT_SIZE_K(192)>;
+};
+
+&flexspi {
+	status = "okay";
+	reg = <0x402a8000 0x4000>, <0x60000000 DT_SIZE_M(4)>;
+	rx-clock-source = <1>;
+
+	flash_ctrl: flash-controller@0 {
+		compatible = "nxp,imx-flexspi-nor";
+		reg = <0>;
+		status = "okay";
+		size = <DT_SIZE_M(4 * 8)>;
+		spi-max-frequency = <DT_FREQ_M(100)>;
+		jedec-id = [c2 20 16];
+
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x60000000 DT_SIZE_M(4)>;
+
+		mx25l3233f: flash@0 {
+			compatible = "soc-nv-flash";
+			reg = <0x0 DT_SIZE_M(4)>;
+			erase-block-size = <DT_SIZE_K(4)>;
+			write-block-size = <1>;
+
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+
+			partitions {
+				#address-cells = <1>;
+				#size-cells = <1>;
+				ranges;
+
+				boot_partition: partition@0 {
+					compatible = "zephyr,mapped-partition";
+					label = "mcuboot";
+					reg = <0x00000000 0x00020000>;
+				};
+
+				slot0_partition: partition@20000 {
+					compatible = "zephyr,mapped-partition";
+					label = "image-0";
+					reg = <0x00020000 0x001e8000>;
+				};
+
+				slot1_partition: partition@208000 {
+					compatible = "zephyr,mapped-partition";
+					label = "image-1";
+					reg = <0x00208000 0x001e8000>;
+				};
+
+				storage_partition: partition@3f0000 {
+					compatible = "zephyr,mapped-partition";
+					label = "storage";
+					reg = <0x003f0000 0x00008000>;
+				};
+
+				/* Factory configuration with the MAC address. Never write or erase. */
+				vendor_config_partition: partition@3f8000 {
+					compatible = "zephyr,mapped-partition";
+					label = "vendor-config";
+					reg = <0x003f8000 0x00008000>;
+				};
+			};
+		};
+	};
+};
+
+&lpuart1 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&pinmux_lpuart1>;
+	pinctrl-names = "default";
+};
+
+&gpio3 {
+	/* GPIO3.23 is driven high before the PHY reset. Its function is not confirmed. */
+	phy_aux_hog: phy-aux-hog {
+		gpio-hog;
+		gpios = <23 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&enet {
+	status = "okay";
+	pinctrl-0 = <&pinmux_enet>;
+	pinctrl-names = "default";
+};
+
+&enet_mac {
+	status = "okay";
+	phy-handle = <&phy>;
+	nxp,unique-mac;
+	phy-connection-type = "rmii";
+};
+
+&enet_mdio {
+	status = "okay";
+	pinctrl-0 = <&pinmux_enet_mdio>;
+	pinctrl-names = "default";
+
+	phy: phy@2 {
+		compatible = "microchip,ksz8081";
+		reg = <2>;
+		status = "okay";
+		reset-gpios = <&gpio3 22 GPIO_ACTIVE_LOW>;
+		microchip,interface-type = "rmii";
+	};
+};
+
+&lpspi3 {
+	status = "okay";
+	pinctrl-0 = <&pinmux_lpspi3>;
+	pinctrl-names = "default";
+	/* GPIO chip select keeps SEL low across a whole register access. */
+	cs-gpios = <&gpio1 29 GPIO_ACTIVE_LOW>;
+
+	radio: radio@0 {
+		compatible = "atmel,rf2xx";
+		reg = <0>;
+		spi-max-frequency = <500000>;
+		reset-gpios = <&gpio2 27 GPIO_ACTIVE_LOW>;
+		slptr-gpios = <&gpio3 0 GPIO_ACTIVE_HIGH>;
+		irq-gpios = <&gpio3 1 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&flexpwm1_pwm0 {
+	status = "okay";
+	pinctrl-0 = <&pinmux_flexpwm1_sm0>;
+	pinctrl-names = "default";
+};
+
+&flexpwm1_pwm1 {
+	status = "okay";
+	pinctrl-0 = <&pinmux_flexpwm1_sm1>;
+	pinctrl-names = "default";
+};
+
+&flexpwm1_pwm2 {
+	status = "okay";
+	pinctrl-0 = <&pinmux_flexpwm1_sm2>;
+	pinctrl-names = "default";
+};
+
+&wdog0 {
+	status = "okay";
+};
+
+&systick {
+	status = "okay";
+};

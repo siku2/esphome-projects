@@ -1,0 +1,18 @@
+imxrt:
+  board: "sureflap_ihb_v2"
+  variant: "mimxrt1021"
+  board_root: "../boards/sureflap/ihb_v2/zephyr"
+
+output:
+- platform: "zephyr_pwm"
+  id: "led_1_green"
+  pwm: "led1_green"
+- platform: "zephyr_pwm"
+  id: "led_1_red"
+  pwm: "led1_red"
+- platform: "zephyr_pwm"
+  id: "led_2_green"
+  pwm: "led2_green"
+- platform: "zephyr_pwm"
+  id: "led_2_red"
+  pwm: "led2_red"
