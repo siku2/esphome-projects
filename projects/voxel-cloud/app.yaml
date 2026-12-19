@@ -1,0 +1,107 @@
+substitutions:
+  name: "voxel-cloud"
+  friendly_name: "Voxel Cloud"
+  language: "en"
+  out1_num_leds: 667
+  out2_num_leds: 667
+  out1_max_current_ma: 5000
+  out2_max_current_ma: 5000
+  calibration_timeout: "15min"
+  components_source:
+    type: "local"
+    path: "../components"
+  i18n:
+    voxelcloud:
+      de: !include translations/de.yaml
+      en: !include translations/en.yaml
+
+external_components:
+- source: "${components_source}"
+  components: ["voxel_cloud"]
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  project:
+    name: "siku2.voxel-cloud"
+
+voxel_cloud:
+  id: "voxel"
+  num_leds: ${out1_num_leds + out2_num_leds}
+
+api:
+  actions:
+  - action: "set_positions"
+    variables:
+      offset: "int"
+      x: "int[]"
+      y: "int[]"
+      z: "int[]"
+    then:
+    - lambda: !lambda |-
+        id(voxel).set_positions(offset, x, y, z);
+  - action: "save_positions"
+    then:
+    - lambda: !lambda |-
+        id(voxel).save();
+
+light:
+- id: "leds"
+  name: "${i18n.voxelcloud[language].leds}"
+  platform: "partition"
+  default_transition_length: "0s"
+  restore_mode: "ALWAYS_OFF"
+  segments:
+  - id: "out1"
+    from: 0
+    to: ${out1_num_leds - 1}
+  - id: "out2"
+    from: 0
+    to: ${out2_num_leds - 1}
+  effects:
+  - voxel_cloud_calibration:
+      name: "${i18n.voxelcloud[language].calibration}"
+  - voxel_cloud_plane:
+      name: "${i18n.voxelcloud[language].plane}"
+  - voxel_cloud_ripple:
+      name: "${i18n.voxelcloud[language].ripple}"
+  - voxel_cloud_fireflies:
+      name: "${i18n.voxelcloud[language].fireflies}"
+  - voxel_cloud_fireworks:
+      name: "${i18n.voxelcloud[language].fireworks}"
+  - voxel_cloud_lightning:
+      name: "${i18n.voxelcloud[language].lightning}"
+  - voxel_cloud_candles:
+      name: "${i18n.voxelcloud[language].candles}"
+  - voxel_cloud_candles:
+      name: "${i18n.voxelcloud[language].candles_fireflies}"
+      fireflies: 20
+
+button:
+- id: "calibration_start"
+  name: "${i18n.voxelcloud[language].calibration_start}"
+  platform: "template"
+  on_press:
+  - light.turn_on:
+      id: "leds"
+      effect: "${i18n.voxelcloud[language].calibration}"
+  - script.execute: "calibration_timeout"
+
+- id: "calibration_stop"
+  name: "${i18n.voxelcloud[language].calibration_stop}"
+  platform: "template"
+  on_press:
+  - script.stop: "calibration_timeout"
+  - light.turn_off: "leds"
+
+script:
+- id: "calibration_timeout"
+  mode: "restart"
+  then:
+  - delay: "${calibration_timeout}"
+  - if:
+      condition:
+        lambda: !lambda |-
+          return id(leds).get_effect_name() == "${i18n.voxelcloud[language].calibration}";
+      then:
+      - light.turn_off: "leds"

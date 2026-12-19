@@ -85,21 +85,11 @@ jobs:
         if-no-files-found: "error"
         retention-days: 7
 
-  deploy:
-    name: "Publish to GitHub Pages"
+  site:
+    name: "Package the site"
     if: "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
     needs: "build"
     runs-on: "ubuntu-26.04"
-    # deploy-pages publishes the site and proves the run's identity with an OIDC token
-    permissions:
-      pages: "write"
-      id-token: "write"
-    environment:
-      name: "github-pages"
-      url: "${{ steps.deploy.outputs.page_url }}"
-    concurrency:
-      group: "pages"
-      cancel-in-progress: false
     steps:
     - name: "Download the firmware of all devices"
       uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333" # v8.0.2
@@ -111,6 +101,21 @@ jobs:
       uses: "actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf" # v5.0.1
       with:
         path: "public"
+
+  deploy:
+    name: "Publish to GitHub Pages"
+    needs: "site"
+    runs-on: "ubuntu-26.04"
+    permissions:
+      pages: "write"
+      id-token: "write"
+    environment:
+      name: "github-pages"
+      url: "${{ steps.deploy.outputs.page_url }}"
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    steps:
     - name: "Deploy to GitHub Pages"
       id: "deploy"
       uses: "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346" # v5.0.1

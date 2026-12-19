@@ -1,0 +1,47 @@
+substitutions:
+  channel_colors: "RGB"
+
+packages:
+  app: !include app.yaml
+  base: !include ../../base/device.yaml
+  board: !include ../../boards/gledopto/gl_c_015wl_d.yaml
+
+e131:
+
+light:
+- id: !extend "leds"
+  effects:
+  - e131:
+      universe: 1
+
+# WS2815
+- &out1
+  id: "out1"
+  platform: "esp32_rmt_led_strip"
+  pin: "GPIO16"
+  num_leds: ${out1_num_leds}
+  channel_colors: "${channel_colors}"
+  power_supply: "gl015_led_power"
+  bit0_high: "400ns"
+  bit0_low: "850ns"
+  bit1_high: "800ns"
+  bit1_low: "450ns"
+  reset_low: "300us"
+  # WS2815 draws at most about 15 mA per LED, so this overestimates mixed colors.
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out1_max_current_ma}
+
+- <<: *out1
+  id: "out2"
+  pin:
+    number: "GPIO2"
+    ignore_strapping_warning: true
+  num_leds: ${out2_num_leds}
+  power_estimation:
+    ma_per_led_red: 15
+    ma_per_led_green: 15
+    ma_per_led_blue: 15
+    max_current_ma: ${out2_max_current_ma}

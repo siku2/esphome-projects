@@ -16,6 +16,7 @@ class EntityKind(enum.StrEnum):
     TEXT_SENSOR = "text_sensor"
     BINARY_SENSOR = "binary_sensor"
     CLIMATE = "climate"
+    LIGHT = "light"
     OTHER = "other"
 
 
@@ -38,6 +39,7 @@ class Entity:
     kind: EntityKind
     number_range: NumberRange | None = None
     options: tuple[str, ...] = ()
+    effects: tuple[str, ...] = ()
     max_length: int = 0
     unit: str = ""
     decimals: int = 1
@@ -52,7 +54,30 @@ class ClimateReading:
     target: float
 
 
-type RawState = bool | float | str | ClimateReading | None
+type Rgb = tuple[float, float, float]
+
+
+@dataclass(slots=True, frozen=True)
+class LightReading:
+    """The state of a light entity. Brightness and color channels are 0..1."""
+
+    on: bool
+    brightness: float
+    rgb: Rgb
+    effect: str
+
+
+@dataclass(slots=True, frozen=True)
+class LightCommand:
+    """A change to a light entity. Fields that are None stay unchanged."""
+
+    on: bool
+    brightness: float | None = None
+    rgb: Rgb | None = None
+    effect: str | None = None
+
+
+type RawState = bool | float | str | ClimateReading | LightReading | None
 
 
 @dataclass(slots=True, frozen=True)

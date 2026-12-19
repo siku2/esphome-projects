@@ -6,10 +6,18 @@ import threading
 import tkinter as tk
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from tkinter import colorchooser
 
 from bean.sim.client import RETRY_INTERVAL, SimClient
 from bean.sim.errors import ConnectError, SimError
-from bean.sim.model import Entity, EntityKind, EntityState, NumberRange
+from bean.sim.model import (
+    Entity,
+    EntityKind,
+    EntityState,
+    LightCommand,
+    LightReading,
+    NumberRange,
+)
 from bean.sim.project import Project
 
 SIM_PREFIX = "sim_"
@@ -19,6 +27,7 @@ HOLD_SUFFIX = " Hold"
 KIND_ORDER = (
     EntityKind.BUTTON,
     EntityKind.NUMBER,
+    EntityKind.LIGHT,
     EntityKind.SWITCH,
     EntityKind.SELECT,
     EntityKind.SENSOR,
@@ -240,6 +249,8 @@ class Panel:
                 return self._add_switch(group, row, object_id)
             case EntityKind.SELECT if entity.options:
                 return self._add_select(group, row, object_id, entity.options)
+            case EntityKind.LIGHT:
+                return self._add_light(group, row, object_id, entity.effects)
         value = tk.StringVar(master=self._root, value="--")
         tk.Label(group, textvariable=value, anchor="w").grid(
             row=row, column=1, sticky="w", padx=4
@@ -305,5 +316,64 @@ class Panel:
         def update(state: EntityState) -> None:
             if isinstance(state.raw, str):
                 selected.set(state.raw)
+
+        return update
+
+    def _add_light(
+        self, group: tk.LabelFrame, row: int, object_id: str, effects: tuple[str, ...]
+    ) -> Updater:
+        frame = tk.Frame(group)
+        frame.grid(row=row, column=1, sticky="ew", padx=4)
+        on = tk.BooleanVar(master=self._root)
+        effect = tk.StringVar(master=self._root, value=effects[0] if effects else "")
+        color = tk.StringVar(master=self._root, value="#ffffff")
+
+        def send(command: LightCommand) -> None:
+            self._send(lambda c: c.set_light(object_id, command))
+
+        tk.Checkbutton(
+            frame, variable=on, command=lambda: send(LightCommand(on=on.get()))
+        ).pack(side=tk.LEFT)
+        scale = tk.Scale(
+            frame, orient=tk.HORIZONTAL, from_=1, to=100, length=SCALE_LENGTH // 2
+        )
+        scale.pack(side=tk.LEFT)
+
+        def on_release(_event: "tk.Event[tk.Scale]") -> None:
+            send(LightCommand(on=True, brightness=float(scale.get()) / 100))
+
+        scale.bind("<ButtonRelease-1>", on_release)
+        if effects:
+            first, *rest = effects
+
+            def on_effect(_value: tk.StringVar) -> None:
+                send(LightCommand(on=True, effect=effect.get()))
+
+            tk.OptionMenu(frame, effect, first, *rest, command=on_effect).pack(
+                side=tk.LEFT
+            )
+        swatch = tk.Button(frame, text="Color", width=6)
+        swatch.pack(side=tk.LEFT)
+
+        def on_color() -> None:
+            rgb, hex_color = colorchooser.askcolor(color.get(), parent=self._root)
+            if rgb is None or hex_color is None:
+                return
+            r, g, b = (channel / 255 for channel in rgb)
+            send(LightCommand(on=True, rgb=(r, g, b)))
+
+        swatch.configure(command=on_color)
+
+        def update(state: EntityState) -> None:
+            if not isinstance(state.raw, LightReading):
+                return
+            reading = state.raw
+            on.set(reading.on)
+            scale.set(round(reading.brightness * 100))
+            if reading.effect:
+                effect.set(reading.effect)
+            hex_color = "#" + "".join(f"{round(c * 255):02x}" for c in reading.rgb)
+            color.set(hex_color)
+            swatch.configure(bg=hex_color, activebackground=hex_color)
 
         return update

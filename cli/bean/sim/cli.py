@@ -19,7 +19,12 @@ from bean.sim.project import (
     load_project,
     project_path,
 )
-from bean.sim.validate import parse_bool, parse_float, parse_service_args
+from bean.sim.validate import (
+    parse_bool,
+    parse_float,
+    parse_light,
+    parse_service_args,
+)
 
 PROG = "bean sim"
 USAGE_ERROR = 2
@@ -196,10 +201,12 @@ async def _set(client: SimClient, object_id: str, value: str) -> None:
             client.set_select(object_id, value)
         case EntityKind.TEXT:
             client.set_text(object_id, value)
+        case EntityKind.LIGHT:
+            client.set_light(object_id, parse_light(value, object_id))
         case _:
             raise SimError(
                 f"{object_id} is a {entity.kind},"
-                " set supports number, switch, select and text"
+                " set supports number, switch, select, text and light"
             )
 
 
@@ -287,7 +294,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     press.add_argument("project")
     press.add_argument("object_id")
     set_ = commands.add_parser(
-        "set", help="set a number, switch (on/off), select (option) or text entity"
+        "set",
+        help="set a number, switch (on/off), select (option), text or light entity"
+        " (on, off or 'brightness=PERCENT rgb=HEX effect=NAME')",
     )
     set_.add_argument("project")
     set_.add_argument("object_id")

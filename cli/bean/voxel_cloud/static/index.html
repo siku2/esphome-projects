@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voxel-cloud</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050505; color: #aaa; font: 13px sans-serif; overflow: hidden; }
+  #status { position: absolute; top: 8px; left: 10px; pointer-events: none; }
+  #controls { position: absolute; top: 8px; right: 10px; }
+  label { margin-left: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="status">connecting</div>
+<div id="controls">
+  <label><input type="checkbox" id="strip" checked> strip</label>
+  <label><input type="checkbox" id="unlit" checked> unlit LEDs</label>
+  <label><input type="checkbox" id="filled" checked> filled in</label>
+  <label>glow <input type="range" id="glow" min="1" max="12" value="5"></label>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const status = document.getElementById("status");
+const raw = await (await fetch("positions")).json();
+const ids = Object.keys(raw).map(Number).sort((a, b) => a - b);
+const filledIds = new Set(await (await fetch("filled")).json());
+const count = ids.length;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+// Input is z up, three.js is y up.
+const pos = new Float32Array(count * 3);
+ids.forEach((id, k) => {
+  const [x, y, z] = raw[id];
+  pos.set([x, z, -y], k * 3);
+});
+const box = new THREE.Box3().setFromArray(pos);
+const center = box.getCenter(new THREE.Vector3());
+const radius = box.getSize(new THREE.Vector3()).length() / 2;
+controls.target.copy(center);
+camera.position.copy(center).add(new THREE.Vector3(0, radius * 0.4, radius * 2.2));
+
+const strip = [];
+ids.forEach((id, k) => {
+  if (k + 1 < count && ids[k + 1] === id + 1) strip.push(...pos.slice(k * 3, k * 3 + 6));
+});
+const stripGeo = new THREE.BufferGeometry();
+stripGeo.setAttribute("position", new THREE.Float32BufferAttribute(strip, 3));
+const stripLines = new THREE.LineSegments(stripGeo, new THREE.LineBasicMaterial({ color: 0x222222 }));
+scene.add(stripLines);
+
+const colors = new Float32Array(count * 3);
+const filled = new Float32Array(ids.map((id) => (filledIds.has(id) ? 1 : 0)));
+const geo = new THREE.BufferGeometry();
+geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+geo.setAttribute("filled", new THREE.BufferAttribute(filled, 1));
+const material = new THREE.ShaderMaterial({
+  uniforms: { size: { value: 5.0 }, unlit: { value: 1.0 }, scale: { value: 1.0 }, markFilled: { value: 1.0 } },
+  vertexShader: `
+    uniform float size; uniform float scale;
+    attribute vec3 color; attribute float filled;
+    varying vec3 vColor; varying float vFilled;
+    void main() {
+      vColor = color;
+      vFilled = filled;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = size * scale / -mv.z;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float unlit; uniform float markFilled;
+    varying vec3 vColor; varying float vFilled;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float core = smoothstep(0.35, 0.0, d);
+      float halo = pow(1.0 - d, 3.0) * 0.6;
+      // LED output is linear light, the screen expects sRGB.
+      vec3 c = pow(vColor, vec3(1.0 / 2.2));
+      vec3 lit = c * (core + halo);
+      vec3 off = vec3(0.12) * smoothstep(0.3, 0.1, d) * unlit;
+      vec3 ring = vec3(1.0, 0.45, 0.0) * smoothstep(0.12, 0.0, abs(d - 0.45)) * vFilled * markFilled;
+      gl_FragColor = vec4(max(max(lit, off), ring), 1.0);
+    }`,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  transparent: true,
+});
+scene.add(new THREE.Points(geo, material));
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  material.uniforms.scale.value = window.innerHeight * 0.02 * window.devicePixelRatio;
+}
+window.addEventListener("resize", resize);
+resize();
+
+document.getElementById("strip").onchange = (e) => (stripLines.visible = e.target.checked);
+document.getElementById("filled").onchange = (e) => (material.uniforms.markFilled.value = e.target.checked ? 1 : 0);
+document.getElementById("unlit").onchange = (e) => (material.uniforms.unlit.value = e.target.checked ? 1 : 0);
+const glow = document.getElementById("glow");
+glow.oninput = () => (material.uniforms.size.value = Number(glow.value));
+material.uniforms.size.value = Number(glow.value);
+
+let frames = 0, pixels = 0;
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/frames`);
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = (e) => {
+    const data = new Uint8Array(e.data);
+    pixels = data.length / 3;
+    ids.forEach((id, k) => {
+      const o = id * 3;
+      colors[k * 3] = o < data.length ? data[o] / 255 : 0;
+      colors[k * 3 + 1] = o + 1 < data.length ? data[o + 1] / 255 : 0;
+      colors[k * 3 + 2] = o + 2 < data.length ? data[o + 2] / 255 : 0;
+    });
+    geo.attributes.color.needsUpdate = true;
+    frames++;
+  };
+  ws.onclose = () => { status.textContent = "disconnected, retrying"; setTimeout(connect, 1000); };
+}
+connect();
+setInterval(() => {
+  status.textContent = `${count} LEDs with positions (${filledIds.size} filled in), ${pixels} pixels per frame, ${frames} fps`;
+  frames = 0;
+}, 1000);
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
