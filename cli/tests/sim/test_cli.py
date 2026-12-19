@@ -46,3 +46,10 @@ def test_usage_errors_exit_2(root: Path, argv: list[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         parse_args(["--root", str(root), *argv])
     assert exit_info.value.code == 2
+
+
+def test_set_accepts_a_light_command(root: Path) -> None:
+    options = parse_args(
+        ["--root", str(root), "set", "demo", "leds", "brightness=40 effect=Rainbow"]
+    )
+    assert options.value == "brightness=40 effect=Rainbow"

@@ -8,16 +8,19 @@ from bean.sim.model import (
     ArgValue,
     Entity,
     EntityKind,
+    LightCommand,
     NumberRange,
     Service,
     ServiceArg,
 )
 from bean.sim.validate import (
+    check_light,
     check_number,
     check_option,
     check_service_args,
     check_text,
     parse_bool,
+    parse_light,
     parse_service_args,
 )
 
@@ -144,3 +147,52 @@ def test_check_text_accepts_up_to_the_maximum() -> None:
 def test_check_text_rejects_longer_text() -> None:
     with pytest.raises(SimError, match="maximum is 8"):
         check_text(ADDRESS, "123456789")
+
+
+def light(effects: tuple[str, ...] = ("None", "Rainbow")) -> Entity:
+    return Entity(
+        key=1, object_id="leds", name="LEDs", kind=EntityKind.LIGHT, effects=effects
+    )
+
+
+def test_parse_light_quoted_effect() -> None:
+    command = parse_light('effect="Candles & Fireflies"', "leds")
+    assert command.effect == "Candles & Fireflies"
+
+
+def test_parse_light_on_off() -> None:
+    assert parse_light("on", "leds") == LightCommand(on=True)
+    assert parse_light("OFF", "leds") == LightCommand(on=False)
+
+
+def test_parse_light_pairs_turn_it_on() -> None:
+    command = parse_light("brightness=50 rgb=#ff8000 effect=Rainbow", "leds")
+    assert command == LightCommand(
+        on=True, brightness=0.5, rgb=(1.0, 128 / 255, 0.0), effect="Rainbow"
+    )
+
+
+@pytest.mark.parametrize(
+    "text", ["", "dim", "brightness", "rgb=fff", "rgb=zzzzzz", "hue=3", 'effect="open']
+)
+def test_parse_light_rejects(text: str) -> None:
+    with pytest.raises(SimError):
+        parse_light(text, "leds")
+
+
+def test_check_light_accepts_known_effect() -> None:
+    command = LightCommand(on=True, brightness=1.0, effect="Rainbow")
+    assert check_light(light(), command) == command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        LightCommand(on=True, brightness=1.5),
+        LightCommand(on=True, rgb=(0.0, 2.0, 0.0)),
+        LightCommand(on=True, effect="Strobe"),
+    ],
+)
+def test_check_light_rejects(command: LightCommand) -> None:
+    with pytest.raises(SimError):
+        check_light(light(), command)
