@@ -249,33 +249,13 @@
               exec ${lib.getExe esphome} "$@"
             '';
           };
-          hubFirstFlash = pkgs.writeShellApplication {
-            name = "sureflap-hub-first-flash";
-            runtimeInputs = [ python ];
-            text = ''
-              if [ "$#" -ne 2 ]; then
-                echo "usage: sureflap-hub-first-flash SIGNED_APP OUTPUT" >&2
-                exit 2
-              fi
-              tools=${
-                lib.fileset.toSource {
-                  root = ./tools/sureflap-hub;
-                  fileset = lib.fileset.fileFilter (file: file.hasExt "py") ./tools/sureflap-hub;
-                }
-              }
-              python3 "$tools/make_flash_image.py" ${hubMcuboot}/zephyr.bin "$1" "$2"
-              python3 "$tools/check_boot_image.py" ${hubMcuboot}/zephyr.bin --app "$1"
-            '';
-          };
         in
         {
-          inherit hubFirstFlash;
           hubPackages = {
             esphome-hub = esphomeHub;
             sureflap-hub-zephyr = hubZephyr;
             sureflap-hub-zephyr-modules = hubZephyrModules;
             sureflap-hub-mcuboot = hubMcuboot;
-            sureflap-hub-first-flash-tool = hubFirstFlash;
           };
           hubZephyrShell = pkgs.mkShell (
             hubZephyrEnv
@@ -294,6 +274,7 @@
           pythonDev = python.withPackages (ps: [
             ps.aioesphomeapi
             ps.aiohttp
+            ps.cbor2
             ps.cryptography
             esphomeUnwrapped
             ps.mypy
@@ -315,6 +296,7 @@
             dependencies = [
               python.pkgs.aioesphomeapi
               python.pkgs.aiohttp
+              python.pkgs.cbor2
               python.pkgs.cryptography
               esphomeUnwrapped
               python.pkgs.numpy
@@ -566,15 +548,9 @@
         {
           validateConfigs,
           bean,
-          hubFirstFlash,
           ...
         }:
         {
-          sureflap-hub-first-flash = {
-            type = "app";
-            program = lib.getExe hubFirstFlash;
-            meta.description = "Build the first-flash image for the SureFlap hub from a signed app";
-          };
           validate-configs = {
             type = "app";
             program = lib.getExe validateConfigs;
