@@ -17,17 +17,20 @@ class Frames:
 
     def __init__(self) -> None:
         self.latest = b""
+        self.count = 0
         self.changed = asyncio.Condition()
 
     async def publish(self, frame: bytes) -> None:
-        self.latest = frame
         async with self.changed:
+            self.latest = frame
+            self.count += 1
             self.changed.notify_all()
 
-    async def wait(self) -> bytes:
+    async def wait_newer(self, seen: int) -> tuple[int, bytes]:
+        """The latest frame and its count, once the count differs from `seen`."""
         async with self.changed:
-            await self.changed.wait()
-        return self.latest
+            _ = await self.changed.wait_for(lambda: self.count != seen)
+            return self.count, self.latest
 
 
 class DdpProtocol(asyncio.DatagramProtocol):
@@ -45,7 +48,9 @@ class DdpProtocol(asyncio.DatagramProtocol):
 
 
 def create_app(positions_path: Path, frames: Frames) -> web.Application:
-    index = resources.files("voxel_cloud").joinpath("static/index.html").read_text()
+    index = (
+        resources.files("bean.voxel_cloud").joinpath("static/index.html").read_text()
+    )
 
     async def handle_index(request: web.Request) -> web.Response:
         return web.Response(text=index, content_type="text/html")
@@ -63,6 +68,7 @@ def create_app(positions_path: Path, frames: Frames) -> web.Application:
     async def handle_frames(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
+        seen = frames.count
         if frames.latest:
             await ws.send_bytes(frames.latest)
 
@@ -74,14 +80,15 @@ def create_app(positions_path: Path, frames: Frames) -> web.Application:
         reader = asyncio.ensure_future(drain())
         try:
             while not ws.closed and not reader.done():
-                waiter = asyncio.ensure_future(frames.wait())
+                waiter = asyncio.ensure_future(frames.wait_newer(seen))
                 done, _ = await asyncio.wait(
                     {waiter, reader}, return_when=asyncio.FIRST_COMPLETED
                 )
                 if waiter not in done:
                     waiter.cancel()
                     break
-                await ws.send_bytes(waiter.result())
+                seen, frame = waiter.result()
+                await ws.send_bytes(frame)
                 await asyncio.sleep(FRAME_INTERVAL_S)
         except ConnectionResetError:
             pass
