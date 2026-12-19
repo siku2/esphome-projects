@@ -255,6 +255,8 @@ def _ota_to_code() -> None:
         "PSA_WANT_ALG_SHA_256",
     ):
         zephyr_add_prj_conf(option, True)
+    # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
+    zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)
 
 
 def rename_options(prj_conf: dict[str, Any]) -> dict[str, Any]:
