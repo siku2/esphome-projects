@@ -13,12 +13,10 @@ usage: ota.sh serial PORT echo|list|reset
        ota.sh udp IP test HASH
        ota.sh udp IP confirm
        ota.sh udp IP reset
-       ota.sh udp IP upgrade IMAGE
 
 serial: hold the button, reset the hub, then run the command.
 udp: only for firmware that still has mcumgr. Newer firmware uses the ESPHome OTA.
      Needs smpmgr (nix develop .#zephyr-sureflap-hub). The app listens on port 1337.
-upgrade: upload, mark for test and reset in one step.
 EOF
 	exit 2
 }
@@ -46,7 +44,6 @@ udp)
 	test) smp image state-write "$1" ;;
 	confirm) smp image state-write --confirm ;;
 	reset) smp os reset ;;
-	upgrade) smp upgrade "$1" ;;
 	*) usage ;;
 	esac
 	;;
