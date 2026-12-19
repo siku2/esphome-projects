@@ -389,8 +389,8 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/com
 +    for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
 +        zephyr_add_prj_conf(option, True)
 +    # DHCP, DNS, mDNS and the OTA listener hold contexts too. Each API client needs one more.
-+    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 12)
-+    zephyr_add_prj_conf("NET_MAX_CONN", 8)
++    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 16)
++    zephyr_add_prj_conf("NET_MAX_CONN", 16)
 +    zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
 +    zephyr_add_prj_conf("NET_PKT_TX_COUNT", 16)
 +    zephyr_add_prj_conf("NET_BUF_RX_COUNT", 32)
