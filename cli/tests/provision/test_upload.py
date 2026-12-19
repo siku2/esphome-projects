@@ -1,3 +1,4 @@
+import asyncio
 import base64
 from pathlib import Path
 
@@ -59,3 +60,41 @@ def test_default_firmware_falls_back_to_the_imxrt_image(
     image.parent.mkdir(parents=True)
     image.write_bytes(b"x")
     assert upload.default_firmware("bean-hub") == image.relative_to(tmp_path)
+
+
+def fake_device(
+    monkeypatch: pytest.MonkeyPatch, answers: list[str | None]
+) -> list[Path]:
+    """Answer each compilation time read in turn, None means the device is down."""
+    sent: list[Path] = []
+
+    async def read(_host: str, _key: str, _timeout: float) -> str:
+        answer = answers.pop(0)
+        if answer is None:
+            raise api.ConnectTimeout
+        return answer
+
+    monkeypatch.setattr(upload, "read_compilation_time", read)
+    monkeypatch.setattr(upload, "send", lambda _h, _k, f: sent.append(f))
+    monkeypatch.setattr(upload, "POLL_INTERVAL", 0)
+    return sent
+
+
+def test_upload_checks_the_build_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image = tmp_path / "firmware.bin"
+    image.write_bytes(b"built new")
+    sent = fake_device(monkeypatch, ["old", "old", None, "new"])
+    asyncio.run(upload.upload("h", "k", image))
+    assert sent == [image]
+
+
+def test_upload_with_the_same_build_time_waits_for_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    image = tmp_path / "firmware.bin"
+    image.write_bytes(b"built old")
+    _ = fake_device(monkeypatch, ["old", "old", None, "old"])
+    asyncio.run(upload.upload("h", "k", image))
+    assert "can't tell which one runs" in capsys.readouterr().out

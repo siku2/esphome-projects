@@ -51,6 +51,22 @@ async def wait_for_new_image(host: str, key: str, before: str) -> str:
     return after
 
 
+async def wait_for_restart(host: str, key: str) -> bool:
+    """Poll until the device drops off and answers again, or the timeout passes."""
+    deadline = time.monotonic() + BOOT_TIMEOUT
+    went_down = False
+    while time.monotonic() < deadline:
+        await asyncio.sleep(POLL_INTERVAL)
+        try:
+            _ = await read_compilation_time(host, key, POLL_INTERVAL * 5)
+        except (api.ConnectTimeout, APIConnectionError):
+            went_down = True
+            continue
+        if went_down:
+            return True
+    return False
+
+
 def send(host: str, key: str, firmware: Path) -> None:
     rc, _ = espota2.run_ota(host, OTA_PORT, ota_password(key), firmware, noise_psk=key)
     if rc != 0:
@@ -60,8 +76,17 @@ def send(host: str, key: str, firmware: Path) -> None:
 async def upload(host: str, key: str, firmware: Path) -> None:
     before = await read_compilation_time(host, key, 30)
     print(f"Uploading {firmware} to {host}, running image built {before}", flush=True)
+    same_build_time = before.encode() in firmware.read_bytes()
     await asyncio.to_thread(send, host, key, firmware)
     print("Upload finished, waiting for the device to restart", flush=True)
+    if same_build_time:
+        if not await wait_for_restart(host, key):
+            raise ProvisionError("The device did not come back after the upload")
+        print(
+            f"The device restarted. The new image has the same build time {before} "
+            + "as the old one, so this can't tell which one runs."
+        )
+        return
     after = await wait_for_new_image(host, key, before)
     if after == before:
         raise ProvisionError(
