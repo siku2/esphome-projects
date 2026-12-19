@@ -3,10 +3,10 @@ esphome:
   friendly_name: Test i.MX RT Hub
 
 external_components:
-  - source:
-      type: local
-      path: ../../components
-    components: [imxrt]
+- source:
+    type: local
+    path: ../../components
+  components: [imxrt]
 
 imxrt:
   board: sureflap_hub
@@ -27,8 +27,8 @@ socket:
   implementation: bsd_sockets
 
 ota:
-  - platform: esphome
+- platform: esphome
 
 sensor:
-  - platform: uptime
-    name: Uptime
+- platform: uptime
+  name: Uptime

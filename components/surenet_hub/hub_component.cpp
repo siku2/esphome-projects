@@ -377,9 +377,8 @@ void SurenetHub::handle_event_(Event &event) {
         this->lock_mode_->show(index);
       if (this->active_lock_mode_ != nullptr) {
         // The active mode is the curfew mode, unlocked while no curfew runs.
-        const uint8_t effective = event.active_mode == static_cast<uint8_t>(surenet::LockMode::UNLOCKED)
-                                      ? event.set_mode
-                                      : event.active_mode;
+        const uint8_t effective =
+            event.active_mode == static_cast<uint8_t>(surenet::LockMode::UNLOCKED) ? event.set_mode : event.active_mode;
         if (lock_mode_index(effective, index))
           this->active_lock_mode_->publish_state(this->lock_mode_options_[index]);
         else {

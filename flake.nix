@@ -230,12 +230,14 @@
             }
           );
           # The imxrt platform reads the Zephyr tree and toolchain from the environment.
-          hubAppEnv = removeAttrs hubZephyrEnv [
-            "ZEPHYR_TOOLCHAIN_VARIANT"
-            "GNUARMEMB_TOOLCHAIN_PATH"
-          ] // {
-            ESPHOME_IMXRT_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
-          };
+          hubAppEnv =
+            removeAttrs hubZephyrEnv [
+              "ZEPHYR_TOOLCHAIN_VARIANT"
+              "GNUARMEMB_TOOLCHAIN_PATH"
+            ]
+            // {
+              ESPHOME_IMXRT_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
+            };
           esphomeHub = pkgs.writeShellApplication {
             name = "esphome-hub";
             runtimeInputs = zephyrTools;

@@ -325,16 +325,17 @@ async def _new_pet(
 
     inside_conf = binary_sensor.binary_sensor_schema(
         device_class=DEVICE_CLASS_PRESENCE
-    )(
-        {CONF_ID: f"{prefix}_inside", CONF_NAME: name}
-    )
+    )({CONF_ID: f"{prefix}_inside", CONF_NAME: name})
     _set_device(inside_conf, device_id)
     cg.add(pet.set_inside(await binary_sensor.new_binary_sensor(inside_conf)))
 
-    for key, setter in ((CONF_LAST_ENTRY, pet.set_last_entry), (CONF_LAST_EXIT, pet.set_last_exit)):
-        movement_conf = text_sensor.text_sensor_schema(device_class=DEVICE_CLASS_TIMESTAMP)(
-            {CONF_ID: f"{prefix}_{key}", CONF_NAME: f"{name} {labels[key]}"}
-        )
+    for key, setter in (
+        (CONF_LAST_ENTRY, pet.set_last_entry),
+        (CONF_LAST_EXIT, pet.set_last_exit),
+    ):
+        movement_conf = text_sensor.text_sensor_schema(
+            device_class=DEVICE_CLASS_TIMESTAMP
+        )({CONF_ID: f"{prefix}_{key}", CONF_NAME: f"{name} {labels[key]}"})
         _set_device(movement_conf, device_id)
         cg.add(setter(await text_sensor.new_text_sensor(movement_conf)))
 
@@ -434,9 +435,7 @@ async def to_code(config: ConfigType) -> None:
         prey = await cg.get_variable(conf)
         cg.add(
             prey.add_on_state_callback(
-                LambdaExpression(
-                    f"{var}->on_prey_state(state);", [(bool, "state")], ""
-                )
+                LambdaExpression(f"{var}->on_prey_state(state);", [(bool, "state")], "")
             )
         )
     if conf := config.get(CONF_PAIRING_MODE):
