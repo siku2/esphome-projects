@@ -34,7 +34,7 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          esphomePkgs = import ./nix/esphome.nix { inherit pkgs lib; };
+          esphomePkgs = import ./nix/esphome.nix { inherit pkgs; };
           inherit (esphomePkgs)
             sdl2
             esphomeUnwrapped
