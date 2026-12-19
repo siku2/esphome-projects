@@ -102,12 +102,10 @@ jobs:
       with:
         path: "public"
 
-  # deploy-pages fails if the artifact list does not show the site yet, so it runs in its own job
   deploy:
     name: "Publish to GitHub Pages"
     needs: "site"
     runs-on: "ubuntu-26.04"
-    # deploy-pages publishes the site and proves the run's identity with an OIDC token
     permissions:
       pages: "write"
       id-token: "write"
