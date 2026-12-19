@@ -86,8 +86,15 @@ def add_command(
 
 def run(args: argparse.Namespace) -> int:
     if args.command == "calibrate":
-        from bean.voxel_cloud.calibrate import calibrate
+        from bean.voxel_cloud.calibrate import calibrate, pattern
 
+        if args.num_leds > pattern.MAX_LEDS:
+            print(
+                f"{PROG}: error: the calibration pattern supports at most "
+                + f"{pattern.MAX_LEDS} LEDs",
+                file=sys.stderr,
+            )
+            return 2
         try:
             found = calibrate(
                 args.videos,
@@ -117,7 +124,13 @@ def run(args: argparse.Namespace) -> int:
             print(f"{PROG}: error: {err}", file=sys.stderr)
             return 1
     elif args.command == "upload":
-        known = positions.load(args.positions)
+        try:
+            known = positions.load(args.positions)
+        except (OSError, ValueError, KeyError, IndexError) as err:
+            print(
+                f"{PROG}: error: cannot read {args.positions}: {err}", file=sys.stderr
+            )
+            return 1
         count = (
             args.num_leds if args.num_leds is not None else max(known, default=-1) + 1
         )
@@ -128,6 +141,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"{PROG}: error: {err}", file=sys.stderr)
             return 1
         print(
-            f"Uploaded {len(filled)} positions, {len(filled) - len(known)} of them filled in"
+            f"Uploaded {len(filled)} positions, "
+            + f"{len(filled.keys() - known.keys())} of them filled in"
         )
     return 0

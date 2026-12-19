@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -104,3 +106,14 @@ def test_correlate_finds_index() -> None:
     values, counts = decode.slot_values(samples, times[:, None] + rows, fit_t0, slot_s)
 
     assert decode.correlate(values, counts, templates).argmax(1).tolist() == leds
+
+
+def test_imu_hold_without_samples_is_none(tmp_path: Path) -> None:
+    video = tmp_path / "VID_1.mp4"
+    accel, magnetic, frames = imu.sensor_files(video)
+    accel.write_text("0,9.8,0,100\n")
+    magnetic.write_text("20,0,-40,100\n")
+    frames.write_text("100\n200\n300\n400\n")
+    held = imu.load(video, [(0, 2), (2, 4)])
+    assert held is not None
+    assert held[0] is not None and held[1] is None

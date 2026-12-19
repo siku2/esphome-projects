@@ -424,7 +424,7 @@ def world_frame(views: list[View], poses: dict[int, Pose], log: Log) -> np.ndarr
 
 def solve(
     videos: list[Video],
-    imus: Sequence[list[HoldImu] | None],
+    imus: Sequence[Sequence[HoldImu | None] | None],
     num_leds: int,
     spacing: float,
     log: Log,

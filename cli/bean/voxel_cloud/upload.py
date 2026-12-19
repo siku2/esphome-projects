@@ -1,6 +1,7 @@
 """Write LED positions to a device over the ESPHome native API."""
 
 from aioesphomeapi.client import APIClient
+from aioesphomeapi.core import APIConnectionError
 from aioesphomeapi.model import UserService
 
 from bean.voxel_cloud.positions import Positions
@@ -39,7 +40,10 @@ async def upload(
     host: str, port: int, api_key: str | None, positions: Positions
 ) -> None:
     client = APIClient(host, port, None, noise_psk=api_key)
-    await client.connect(login=True)
+    try:
+        await client.connect(login=True)
+    except APIConnectionError as err:
+        raise UploadError(f"cannot connect to {host}: {err}") from err
     try:
         _, services = await client.list_entities_services()
         by_name: dict[str, UserService] = {s.name: s for s in services}

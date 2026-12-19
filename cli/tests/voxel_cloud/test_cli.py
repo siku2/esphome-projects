@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from bean.cli import build_parser
+import pytest
+
+from bean.cli import build_parser, main
 
 
 def test_view_defaults() -> None:
@@ -29,3 +31,15 @@ def test_calibrate_defaults() -> None:
         0.03,
         100,
     )
+
+
+def test_calibrate_rejects_more_leds_than_the_pattern_holds(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        main(
+            ["voxel-cloud", "calibrate", "a.mp4", "-o", "p.json", "--num-leds", "2049"]
+        )
+        == 2
+    )
+    assert "at most 2048 LEDs" in capsys.readouterr().err
