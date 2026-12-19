@@ -52,7 +52,7 @@ in
   zephyrShell = pkgs.mkShell (
     zephyrEnv
     // {
-      packages = zephyrTools ++ [ pkgs.smpmgr ];
+      packages = zephyrTools;
     }
   );
 }
