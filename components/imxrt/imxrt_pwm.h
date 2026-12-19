@@ -1,6 +1,6 @@
 #pragma once
 #include "esphome/core/defines.h"
-#ifdef USE_IMXRT
+#if defined(USE_IMXRT) && defined(USE_OUTPUT)
 #include "esphome/components/output/float_output.h"
 #include "esphome/core/component.h"
 

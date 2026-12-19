@@ -1,5 +1,5 @@
 #include "imxrt_pwm.h"
-#ifdef USE_IMXRT
+#if defined(USE_IMXRT) && defined(USE_OUTPUT)
 #include "esphome/core/log.h"
 
 namespace esphome::imxrt {

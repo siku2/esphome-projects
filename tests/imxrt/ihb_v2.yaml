@@ -11,6 +11,7 @@ external_components:
 imxrt:
   board: sureflap_ihb_v2
   variant: mimxrt1021
+  board_root: ../../boards/sureflap/ihb_v2/zephyr
 
 logger:
 
