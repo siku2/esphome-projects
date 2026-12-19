@@ -1,0 +1,11 @@
+packages:
+  project: !include
+    file: "../projects/voxel-cloud/esp32.yaml"
+    vars:
+      name: "bean-liberica"
+      friendly_name: "Voxel Cloud"
+      language: "de"
+      out1_num_leds: 666
+      # LED power still runs through the board, which is rated for 2 A in total.
+      out1_max_current_ma: 1000
+      out2_max_current_ma: 1000

@@ -1,0 +1,10 @@
+packages:
+  core: !include
+    file: ../projects/voxel-cloud/host.yaml
+    vars:
+      name: "test-voxel-cloud-host"
+      friendly_name: "Test Voxel Cloud Host"
+      language: "de"
+      out1_num_leds: 666
+
+      api_encryption_key: "zgpRB8WQbntf5UcHIK3eJSiD+vpxmzeOw1PAKZ2ZXv8="

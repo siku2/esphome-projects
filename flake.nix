@@ -36,6 +36,7 @@
         root = ./cli;
         fileset = lib.fileset.unions [
           ./cli/pyproject.toml
+          ./cli/bean/voxel_cloud/static
           (pythonFiles ./cli)
         ];
       };
@@ -108,9 +109,13 @@
             ps.cryptography
             esphomeUnwrapped
             ps.mypy
+            ps.numpy
+            ps.opencv4
             ps.pyserial
             ps.pytest
             ps.pyyaml
+            ps.scipy
+            ps.scipy-stubs
             ps.types-pyyaml
           ]);
           bean = python.pkgs.buildPythonApplication {
@@ -124,10 +129,15 @@
               python.pkgs.aiohttp
               python.pkgs.cryptography
               esphomeUnwrapped
+              python.pkgs.numpy
+              python.pkgs.opencv4
               python.pkgs.pyserial
               python.pkgs.pyyaml
+              python.pkgs.scipy
               python.pkgs.tkinter
             ];
+            # The nixpkgs OpenCV has no Python package metadata.
+            pythonRemoveDeps = [ "opencv-python" ];
             nativeCheckInputs = [
               python.pkgs.pytestCheckHook
               pkgs.git
@@ -321,6 +331,25 @@
                 ./rect_test
                 touch "$out"
               '';
+
+          test-voxel-cloud-calibration =
+            pkgs.runCommand "check-test-voxel-cloud-calibration"
+              {
+                nativeBuildInputs = [ pkgs.stdenv.cc ];
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./components/voxel_cloud/calibration_code.h
+                    ./components/voxel_cloud/tests/calibration_code_test.cpp
+                  ];
+                };
+              }
+              ''
+                g++ -std=c++17 -Wall -Wextra -Werror \
+                  -o calibration_code_test "$src/components/voxel_cloud/tests/calibration_code_test.cpp"
+                ./calibration_code_test
+                touch "$out"
+              '';
         }
       );
 
@@ -339,7 +368,7 @@
           bean = {
             type = "app";
             program = lib.getExe bean;
-            meta.description = "Simulate, provision and debug the ESPHome projects";
+            meta.description = "Simulate, provision, debug and calibrate the ESPHome projects";
           };
         }
       );

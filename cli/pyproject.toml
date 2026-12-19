@@ -5,15 +5,18 @@ build-backend = "hatchling.build"
 [project]
 name = "bean"
 version = "0.1.0"
-description = "Simulate, provision and debug the ESPHome projects in this repository"
+description = "Simulate, provision, debug and calibrate the ESPHome projects in this repository"
 requires-python = ">=3.13"
 dependencies = [
   "aiohttp",
   "aioesphomeapi",
   "cryptography",
   "esphome",
+  "numpy",
+  "opencv-python",
   "pyserial",
   "PyYAML",
+  "scipy",
 ]
 
 [project.scripts]

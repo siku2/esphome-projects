@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from bean import sniff
 from bean.provision import cli as provision
 from bean.sim import cli as sim
+from bean.voxel_cloud import cli as voxel_cloud
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,6 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_command(commands)
     provision.add_command(commands)
     sniff.add_command(commands)
+    voxel_cloud.add_command(commands)
     return parser
 
 
