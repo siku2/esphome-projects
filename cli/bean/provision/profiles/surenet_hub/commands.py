@@ -10,9 +10,9 @@ from aioesphomeapi.client import ExecuteServiceDataType
 
 from bean.provision import api, ha
 from bean.provision.api import Session, SessionFactory
+from bean.provision.backup import repo_root
 from bean.provision.common import KEY_ENV, ProvisionError
 from bean.provision.profiles.surenet_hub.values import provision_values
-from bean.provision.backup import repo_root
 
 PROJECT_NAME = "siku2.surenet-hub"
 LOG_TAG = "surenet_hub"

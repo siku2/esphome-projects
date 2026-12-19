@@ -41,8 +41,8 @@ from esphome.const import (
     UNIT_VOLT,
 )
 from esphome.core import CORE
-from esphome.cpp_generator import LambdaExpression
 from esphome.core.config import Device
+from esphome.cpp_generator import LambdaExpression
 from esphome.types import ConfigType
 
 CODEOWNERS = ["@siku2"]
