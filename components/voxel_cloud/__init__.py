@@ -14,6 +14,8 @@ CONF_PERIOD = "period"
 CONF_SLOT_DURATION = "slot_duration"
 CONF_THICKNESS = "thickness"
 CONF_VOXEL_CLOUD_ID = "voxel_cloud_id"
+# The calibration code holds 11 bits of LED index.
+MAX_LEDS = 2048
 
 voxel_cloud_ns = cg.esphome_ns.namespace("voxel_cloud")
 VoxelCloud = voxel_cloud_ns.class_("VoxelCloud", cg.Component)
@@ -30,7 +32,7 @@ CandleEffect = voxel_cloud_ns.class_("CandleEffect", ParticleEffect)
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(VoxelCloud),
-        cv.Required(CONF_NUM_LEDS): cv.int_range(min=1, max=65535),
+        cv.Required(CONF_NUM_LEDS): cv.int_range(min=1, max=MAX_LEDS),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -63,7 +65,7 @@ SPATIAL_SCHEMA = {
     cv.GenerateID(CONF_VOXEL_CLOUD_ID): cv.use_id(VoxelCloud),
     cv.Optional(CONF_PERIOD, default="3s"): cv.positive_not_null_time_period,
 }
-THICKNESS = {cv.Optional(CONF_THICKNESS, default=0.1): cv.positive_float}
+THICKNESS = {cv.Optional(CONF_THICKNESS, default=0.1): cv.positive_not_null_float}
 
 
 async def spatial_effect_to_code(config, effect_id):
