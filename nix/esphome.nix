@@ -9,10 +9,17 @@ let
   });
   esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
     patches = (old.patches or [ ]) ++ [
-      ../components/imxrt/patches/logger-imxrt.patch
-      ../components/imxrt/patches/debug-imxrt.patch
-      ../components/imxrt/patches/ethernet-zephyr.patch
-      ../components/imxrt/patches/ota-zephyr.patch
+      ../patches/esphome/const-imxrt.patch
+      ../patches/esphome/zephyr-network-mac.patch
+      ../patches/esphome/zephyr-reset-reason.patch
+      ../patches/esphome/logger-zephyr.patch
+      ../patches/esphome/logger-imxrt.patch
+      ../patches/esphome/debug-zephyr.patch
+      ../patches/esphome/ethernet-zephyr.patch
+      ../patches/esphome/ota-zephyr.patch
+      ../patches/esphome/ota-imxrt.patch
+      ../patches/esphome/mdns-zephyr.patch
+      ../patches/esphome/zephyr_pwm-devicetree.patch
     ];
   });
   # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.

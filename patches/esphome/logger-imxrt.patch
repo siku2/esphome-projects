@@ -1,0 +1,62 @@
+diff -ruN -x __pycache__ a/esphome/components/logger/__init__.py b/esphome/components/logger/__init__.py
+--- a/esphome/components/logger/__init__.py
++++ b/esphome/components/logger/__init__.py
+@@ -24,6 +24,7 @@
+     PLATFORM_BK72XX,
+     PLATFORM_ESP32,
+     PLATFORM_ESP8266,
++    PLATFORM_IMXRT,
+     PLATFORM_LN882X,
+     PLATFORM_NRF52,
+     PLATFORM_RP2,
+@@ -93,6 +94,9 @@
+ 
+ UART_SELECTION_NRF52 = [USB_CDC, UART0]
+ 
++# UART0 is the devicetree zephyr,console node
++UART_SELECTION_IMXRT = [UART0]
++
+ HARDWARE_UART_TO_UART_SELECTION = {
+     UART0: logger_ns.UART_SELECTION_UART0,
+     UART0_SWAP: logger_ns.UART_SELECTION_UART0_SWAP,
+@@ -218,6 +222,8 @@
+         raise cv.Invalid("Uart selection not valid for host platform")
+     if CORE.is_nrf52:
+         return cv.one_of(*UART_SELECTION_NRF52, upper=True)(value)
++    if CORE.target_platform == PLATFORM_IMXRT:
++        return cv.one_of(*UART_SELECTION_IMXRT, upper=True)(value)
+     raise NotImplementedError
+ 
+ 
+@@ -344,6 +350,7 @@
+                 ln882x=768,
+                 rtl87xx=768,
+                 nrf52=768,
++                imxrt=768,
+             ): cv.All(
+                 cv.only_on(
+                     [
+@@ -352,6 +359,7 @@
+                         PLATFORM_LN882X,
+                         PLATFORM_RTL87XX,
+                         PLATFORM_NRF52,
++                        PLATFORM_IMXRT,
+                     ]
+                 ),
+                 cv.validate_bytes,
+@@ -385,6 +393,7 @@
+                 ln882x=DEFAULT,
+                 rtl87xx=DEFAULT,
+                 nrf52=USB_CDC,
++                imxrt=UART0,
+             ): cv.All(
+                 cv.only_on(
+                     [
+@@ -395,6 +404,7 @@
+                         PLATFORM_LN882X,
+                         PLATFORM_RTL87XX,
+                         PLATFORM_NRF52,
++                        PLATFORM_IMXRT,
+                     ]
+                 ),
+                 uart_selection,

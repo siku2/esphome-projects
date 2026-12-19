@@ -1,4 +1,4 @@
-diff -ruN a/esphome/components/ethernet/ethernet_component.h b/esphome/components/ethernet/ethernet_component.h
+diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component.h b/esphome/components/ethernet/ethernet_component.h
 --- a/esphome/components/ethernet/ethernet_component.h
 +++ b/esphome/components/ethernet/ethernet_component.h
 @@ -30,6 +30,11 @@
@@ -57,7 +57,7 @@ diff -ruN a/esphome/components/ethernet/ethernet_component.h b/esphome/component
    std::atomic<uint8_t> ip_state_pending_{0};
  #endif
  #endif
-diff -ruN a/esphome/components/ethernet/ethernet_component_zephyr.cpp b/esphome/components/ethernet/ethernet_component_zephyr.cpp
+diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr.cpp b/esphome/components/ethernet/ethernet_component_zephyr.cpp
 --- a/esphome/components/ethernet/ethernet_component_zephyr.cpp
 +++ b/esphome/components/ethernet/ethernet_component_zephyr.cpp
 @@ -0,0 +1,288 @@
@@ -349,18 +349,10 @@ diff -ruN a/esphome/components/ethernet/ethernet_component_zephyr.cpp b/esphome/
 +}  // namespace esphome::ethernet
 +
 +#endif  // USE_ETHERNET && USE_ZEPHYR
-diff -ruN a/esphome/components/ethernet/__init__.py b/esphome/components/ethernet/__init__.py
+diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/components/ethernet/__init__.py
 --- a/esphome/components/ethernet/__init__.py
 +++ b/esphome/components/ethernet/__init__.py
-@@ -48,6 +48,7 @@
-     CONF_WIFI,
-     KEY_CORE,
-     KEY_FRAMEWORK_VERSION,
-+    PLATFORM_IMXRT,
-     Platform,
-     PlatformFramework,
- )
-@@ -138,6 +139,7 @@
+@@ -138,6 +138,7 @@
      "YT8531",
      "CH390",
      "KSZ8851SNL",
@@ -368,15 +360,15 @@ diff -ruN a/esphome/components/ethernet/__init__.py b/esphome/components/etherne
      prefix="ETHERNET_TYPE_",
  )
  
-@@ -552,6 +554,7 @@
+@@ -552,6 +553,7 @@
              "LAN8670": RMII_SCHEMA,
              "GENERIC": GENERIC_SCHEMA,
              "YT8531": GENERIC_SCHEMA,
-+            "ZEPHYR": cv.All(BASE_SCHEMA, cv.only_on(PLATFORM_IMXRT)),
++            "ZEPHYR": cv.All(BASE_SCHEMA, cv.only_with_framework("zephyr")),
          },
          upper=True,
      ),
-@@ -668,6 +671,8 @@
+@@ -668,6 +670,8 @@
          await _to_code_esp32(var, config)
      elif CORE.is_rp2:
          await _to_code_rp2040(var, config)
@@ -385,7 +377,7 @@ diff -ruN a/esphome/components/ethernet/__init__.py b/esphome/components/etherne
  
      cg.add(var.set_type(ETHERNET_TYPES[config[CONF_TYPE]]))
      add_use_address(var, config[CONF_USE_ADDRESS])
-@@ -805,6 +810,22 @@
+@@ -805,6 +809,34 @@
      cg.add_library(_RP2_SPI_LIBRARIES[config[CONF_TYPE]], None)
  
  
@@ -393,6 +385,18 @@ diff -ruN a/esphome/components/ethernet/__init__.py b/esphome/components/etherne
 +    """The link, PHY and MAC come from the board devicetree."""
 +    from esphome.components.zephyr import zephyr_add_prj_conf
 +
++    # ESPHome keeps IP addresses as in6_addr, so IPv6 stays on in the stack
++    for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
++        zephyr_add_prj_conf(option, True)
++    # DHCP, DNS, mDNS and the OTA listener hold contexts too. Each API client needs one more.
++    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 12)
++    zephyr_add_prj_conf("NET_MAX_CONN", 8)
++    zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
++    zephyr_add_prj_conf("NET_PKT_TX_COUNT", 16)
++    zephyr_add_prj_conf("NET_BUF_RX_COUNT", 32)
++    zephyr_add_prj_conf("NET_BUF_TX_COUNT", 32)
++    zephyr_add_prj_conf("NET_TCP_MAX_RECV_WINDOW_SIZE", 2920)
++    zephyr_add_prj_conf("NET_TCP_MAX_SEND_WINDOW_SIZE", 2920)
 +    zephyr_add_prj_conf("NET_L2_ETHERNET", True)
 +    zephyr_add_prj_conf("NET_MGMT", True)
 +    zephyr_add_prj_conf("NET_MGMT_EVENT", True)

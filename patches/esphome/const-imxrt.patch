@@ -1,0 +1,11 @@
+diff -ruN -x __pycache__ a/esphome/const.py b/esphome/const.py
+--- a/esphome/const.py
++++ b/esphome/const.py
+@@ -130,6 +130,7 @@
+ PLATFORM_ESP32 = Platform.ESP32
+ PLATFORM_ESP8266 = Platform.ESP8266
+ PLATFORM_HOST = Platform.HOST
++PLATFORM_IMXRT = "imxrt"
+ PLATFORM_LIBRETINY_OLDSTYLE = Platform.LIBRETINY_OLDSTYLE
+ PLATFORM_LN882X = Platform.LN882X
+ PLATFORM_NRF52 = Platform.NRF52

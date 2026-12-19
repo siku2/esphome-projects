@@ -1,6 +1,98 @@
+diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
+--- a/esphome/components/esphome/ota/__init__.py
++++ b/esphome/components/esphome/ota/__init__.py
+@@ -362,6 +362,26 @@
+     cg.add_define("USE_OTA_DEFLATE")
+ 
+ 
++def _zephyr_to_code() -> None:
++    """The backend writes the new image to the MCUboot secondary slot."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "FLASH",
++        "FLASH_MAP",
++        "STREAM_FLASH",
++        "IMG_ERASE_PROGRESSIVELY",
++        "PSA_CRYPTO",
++        "MBEDTLS",
++        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
++        "PSA_WANT_ALG_MD5",
++        "PSA_WANT_ALG_SHA_256",
++    ):
++        zephyr_add_prj_conf(option, True)
++    # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
++    zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)
++
++
+ @coroutine_with_priority(CoroPriority.OTA_UPDATES)
+ async def to_code(config: ConfigType) -> None:
+     var = cg.new_Pvariable(config[CONF_ID])
+@@ -387,6 +407,9 @@
+     if not (CORE.is_esp8266 or CORE.is_rp2):
+         enable_deflate()
+ 
++    if CORE.using_zephyr:
++        _zephyr_to_code()
++
+     # One key per device: an api encryption block supplies it (static or
+     # runtime) and offers; the ota block only adds the requirement
+     api_conf = CORE.config.get(CONF_API) or {}
+diff -ruN -x __pycache__ a/esphome/components/md5/md5.cpp b/esphome/components/md5/md5.cpp
+--- a/esphome/components/md5/md5.cpp
++++ b/esphome/components/md5/md5.cpp
+@@ -38,6 +38,24 @@
+ void MD5Digest::calculate() { br_md5_out(&this->ctx_, this->digest_); }
+ #endif  // USE_RP2
+ 
++#ifdef USE_ZEPHYR
++MD5Digest::~MD5Digest() { psa_hash_abort(&this->ctx_); }
++
++void MD5Digest::init() {
++  memset(this->digest_, 0, 16);
++  psa_hash_abort(&this->ctx_);
++  this->ctx_ = PSA_HASH_OPERATION_INIT;
++  psa_hash_setup(&this->ctx_, PSA_ALG_MD5);
++}
++
++void MD5Digest::add(const uint8_t *data, size_t len) { psa_hash_update(&this->ctx_, data, len); }
++
++void MD5Digest::calculate() {
++  size_t hash_length;
++  psa_hash_finish(&this->ctx_, this->digest_, sizeof(this->digest_), &hash_length);
++}
++#endif  // USE_ZEPHYR
++
+ #ifdef USE_HOST
+ MD5Digest::~MD5Digest() {
+   if (this->ctx_) {
+@@ -72,7 +90,7 @@
+     this->calculated_ = true;
+   }
+ }
+-#else
++#elif !defined(USE_ZEPHYR)
+ MD5Digest::~MD5Digest() = default;
+ #endif  // USE_HOST
+ 
+diff -ruN -x __pycache__ a/esphome/components/md5/md5.h b/esphome/components/md5/md5.h
+--- a/esphome/components/md5/md5.h
++++ b/esphome/components/md5/md5.h
+@@ -29,6 +29,11 @@
+ #define MD5_CTX_TYPE LT_MD5_CTX_T
+ #endif
+ 
++#ifdef USE_ZEPHYR
++#include <psa/crypto.h>
++#define MD5_CTX_TYPE psa_hash_operation_t
++#endif
++
+ namespace esphome::md5 {
+ 
+ class MD5Digest final : public HashBase {
 diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/components/ota/__init__.py
---- a/esphome/components/ota/__init__.py	2026-12-19 00:04:02.342695575 +0100
-+++ b/esphome/components/ota/__init__.py	2026-12-19 00:19:45.712944485 +0100
+--- a/esphome/components/ota/__init__.py
++++ b/esphome/components/ota/__init__.py
 @@ -27,7 +27,7 @@
  
  def AUTO_LOAD() -> list[str]:
@@ -35,8 +127,8 @@ diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/componen
 +        + _filter_define_source_files()
 +    )
 diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_factory.h b/esphome/components/ota/ota_backend_factory.h
---- a/esphome/components/ota/ota_backend_factory.h	2026-12-19 00:04:02.342695575 +0100
-+++ b/esphome/components/ota/ota_backend_factory.h	2026-12-19 00:06:14.719079966 +0100
+--- a/esphome/components/ota/ota_backend_factory.h
++++ b/esphome/components/ota/ota_backend_factory.h
 @@ -14,6 +14,8 @@
  #include "ota_backend_arduino_libretiny.h"
  #elif defined(USE_HOST)
@@ -47,8 +139,8 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_factory.h b/esphom
  // Stub for static analysis when no platform is defined
  namespace esphome::ota {
 diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/esphome/components/ota/ota_backend_zephyr.cpp
---- a/esphome/components/ota/ota_backend_zephyr.cpp	1970-01-01 01:00:00.000000000 +0100
-+++ b/esphome/components/ota/ota_backend_zephyr.cpp	2026-12-19 00:06:14.718975552 +0100
+--- a/esphome/components/ota/ota_backend_zephyr.cpp
++++ b/esphome/components/ota/ota_backend_zephyr.cpp
 @@ -0,0 +1,104 @@
 +#ifdef USE_ZEPHYR
 +#include "ota_backend_zephyr.h"
@@ -155,8 +247,8 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +}  // namespace esphome::ota
 +#endif  // USE_ZEPHYR
 diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.h b/esphome/components/ota/ota_backend_zephyr.h
---- a/esphome/components/ota/ota_backend_zephyr.h	1970-01-01 01:00:00.000000000 +0100
-+++ b/esphome/components/ota/ota_backend_zephyr.h	2026-12-19 00:06:07.922398111 +0100
+--- a/esphome/components/ota/ota_backend_zephyr.h
++++ b/esphome/components/ota/ota_backend_zephyr.h
 @@ -0,0 +1,36 @@
 +#pragma once
 +#ifdef USE_ZEPHYR
@@ -194,80 +286,9 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.h b/esphome
 +
 +}  // namespace esphome::ota
 +#endif  // USE_ZEPHYR
-diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
---- a/esphome/components/esphome/ota/__init__.py	2026-12-19 00:04:02.297975356 +0100
-+++ b/esphome/components/esphome/ota/__init__.py	2026-12-19 00:06:26.151649241 +0100
-@@ -34,6 +34,7 @@
-     PLATFORM_ESP32,
-     PLATFORM_ESP8266,
-     PLATFORM_HOST,
-+    PLATFORM_IMXRT,
-     PLATFORM_LN882X,
-     PLATFORM_RP2,
-     PLATFORM_RTL87XX,
-@@ -292,6 +293,7 @@
-     PLATFORM_LN882X,
-     PLATFORM_RTL87XX,
-     PLATFORM_HOST,
-+    PLATFORM_IMXRT,
- ]
- 
- 
-diff -ruN -x __pycache__ a/esphome/components/md5/md5.cpp b/esphome/components/md5/md5.cpp
---- a/esphome/components/md5/md5.cpp	2026-12-19 00:04:02.329110809 +0100
-+++ b/esphome/components/md5/md5.cpp	2026-12-19 00:24:15.085304273 +0100
-@@ -38,6 +38,24 @@
- void MD5Digest::calculate() { br_md5_out(&this->ctx_, this->digest_); }
- #endif  // USE_RP2
- 
-+#ifdef USE_ZEPHYR
-+MD5Digest::~MD5Digest() { psa_hash_abort(&this->ctx_); }
-+
-+void MD5Digest::init() {
-+  memset(this->digest_, 0, 16);
-+  psa_hash_abort(&this->ctx_);
-+  this->ctx_ = PSA_HASH_OPERATION_INIT;
-+  psa_hash_setup(&this->ctx_, PSA_ALG_MD5);
-+}
-+
-+void MD5Digest::add(const uint8_t *data, size_t len) { psa_hash_update(&this->ctx_, data, len); }
-+
-+void MD5Digest::calculate() {
-+  size_t hash_length;
-+  psa_hash_finish(&this->ctx_, this->digest_, sizeof(this->digest_), &hash_length);
-+}
-+#endif  // USE_ZEPHYR
-+
- #ifdef USE_HOST
- MD5Digest::~MD5Digest() {
-   if (this->ctx_) {
-@@ -72,7 +90,7 @@
-     this->calculated_ = true;
-   }
- }
--#else
-+#elif !defined(USE_ZEPHYR)
- MD5Digest::~MD5Digest() = default;
- #endif  // USE_HOST
- 
-diff -ruN -x __pycache__ a/esphome/components/md5/md5.h b/esphome/components/md5/md5.h
---- a/esphome/components/md5/md5.h	2026-12-19 00:04:02.329110809 +0100
-+++ b/esphome/components/md5/md5.h	2026-12-19 00:24:15.085224243 +0100
-@@ -29,6 +29,11 @@
- #define MD5_CTX_TYPE LT_MD5_CTX_T
- #endif
- 
-+#ifdef USE_ZEPHYR
-+#include <psa/crypto.h>
-+#define MD5_CTX_TYPE psa_hash_operation_t
-+#endif
-+
- namespace esphome::md5 {
- 
- class MD5Digest final : public HashBase {
 diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.cpp b/esphome/components/sha256/sha256.cpp
---- a/esphome/components/sha256/sha256.cpp	2026-12-19 00:04:02.361573425 +0100
-+++ b/esphome/components/sha256/sha256.cpp	2026-12-19 00:24:15.085077480 +0100
+--- a/esphome/components/sha256/sha256.cpp
++++ b/esphome/components/sha256/sha256.cpp
 @@ -1,7 +1,8 @@
  #include "sha256.h"
  
@@ -279,8 +300,8 @@ diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.cpp b/esphome/compon
  #include "esphome/core/helpers.h"
  #include <cstring>
 diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.h b/esphome/components/sha256/sha256.h
---- a/esphome/components/sha256/sha256.h	2026-12-19 00:04:02.361573425 +0100
-+++ b/esphome/components/sha256/sha256.h	2026-12-19 00:24:15.084980799 +0100
+--- a/esphome/components/sha256/sha256.h
++++ b/esphome/components/sha256/sha256.h
 @@ -3,7 +3,8 @@
  #include "esphome/core/defines.h"
  
@@ -301,21 +322,3 @@ diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.h b/esphome/componen
  #elif defined(USE_LIBRETINY)
  #define USE_SHA256_MBEDTLS
  #include "mbedtls/sha256.h"
---- a/esphome/espota2.py	2026-12-19 00:04:02.257396835 +0100
-+++ b/esphome/espota2.py	2026-12-19 00:11:14.658644188 +0100
-@@ -21,6 +21,7 @@
-     PLATFORM_ESP32,
-     PLATFORM_ESP8266,
-     PLATFORM_HOST,
-+    PLATFORM_IMXRT,
-     PLATFORM_LN882X,
-     PLATFORM_RP2,
-     PLATFORM_RTL87XX,
-@@ -38,6 +39,7 @@
-     PLATFORM_LN882X: 8820,
-     PLATFORM_RTL87XX: 8892,
-     PLATFORM_HOST: 8082,
-+    PLATFORM_IMXRT: 3232,
- }
- 
- OTA_TYPE_UPDATE_APP = 0x00
