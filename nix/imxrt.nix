@@ -45,6 +45,7 @@ let
     patches = [
       ../components/imxrt/patches/zephyr/flexspi-nor-mx25l3233f.patch
       ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
+      ../components/imxrt/patches/zephyr/mimxrt10xx-src-sysresetreq.patch
     ];
   };
   mcubootSrc = pkgs.fetchFromGitHub {
