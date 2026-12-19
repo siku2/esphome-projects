@@ -213,6 +213,7 @@ def test_ota_options_for_esphome_platform(imxrt):
         "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
         "PSA_WANT_ALG_MD5",
         "PSA_WANT_ALG_SHA_256",
+        "HARDWARE_DEVICE_CS_GENERATOR",
     }
 
 

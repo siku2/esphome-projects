@@ -50,6 +50,24 @@
 
   inherit bean;
 
+  test-imxrt =
+    pkgs.runCommand "check-test-imxrt"
+      {
+        nativeBuildInputs = [
+          pythonDev
+          esphomeUnwrapped
+        ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = pythonFiles ../components/imxrt;
+        };
+      }
+      ''
+        cd "$src"
+        HOME=$TMPDIR pytest -q -p no:cacheprovider components/imxrt/tests
+        touch "$out"
+      '';
+
   test-grill-cook =
     pkgs.runCommand "check-test-grill-cook"
       {
