@@ -1,3 +1,14 @@
+diff -ruN -x __pycache__ a/esphome/const.py b/esphome/const.py
+--- a/esphome/const.py
++++ b/esphome/const.py
+@@ -130,6 +130,7 @@
+ PLATFORM_ESP32 = Platform.ESP32
+ PLATFORM_ESP8266 = Platform.ESP8266
+ PLATFORM_HOST = Platform.HOST
++PLATFORM_IMXRT = "imxrt"
+ PLATFORM_LIBRETINY_OLDSTYLE = Platform.LIBRETINY_OLDSTYLE
+ PLATFORM_LN882X = Platform.LN882X
+ PLATFORM_NRF52 = Platform.NRF52
 diff -ruN -x __pycache__ a/esphome/components/logger/__init__.py b/esphome/components/logger/__init__.py
 --- a/esphome/components/logger/__init__.py
 +++ b/esphome/components/logger/__init__.py
@@ -60,3 +71,41 @@ diff -ruN -x __pycache__ a/esphome/components/logger/__init__.py b/esphome/compo
                      ]
                  ),
                  uart_selection,
+diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
+--- a/esphome/components/esphome/ota/__init__.py
++++ b/esphome/components/esphome/ota/__init__.py
+@@ -34,6 +34,7 @@
+     PLATFORM_ESP32,
+     PLATFORM_ESP8266,
+     PLATFORM_HOST,
++    PLATFORM_IMXRT,
+     PLATFORM_LN882X,
+     PLATFORM_RP2,
+     PLATFORM_RTL87XX,
+@@ -292,6 +293,7 @@
+     PLATFORM_LN882X,
+     PLATFORM_RTL87XX,
+     PLATFORM_HOST,
++    PLATFORM_IMXRT,
+ ]
+ 
+ 
+diff -ruN -x __pycache__ a/esphome/espota2.py b/esphome/espota2.py
+--- a/esphome/espota2.py
++++ b/esphome/espota2.py
+@@ -21,6 +21,7 @@
+     PLATFORM_ESP32,
+     PLATFORM_ESP8266,
+     PLATFORM_HOST,
++    PLATFORM_IMXRT,
+     PLATFORM_LN882X,
+     PLATFORM_RP2,
+     PLATFORM_RTL87XX,
+@@ -38,6 +39,7 @@
+     PLATFORM_LN882X: 8820,
+     PLATFORM_RTL87XX: 8892,
+     PLATFORM_HOST: 8082,
++    PLATFORM_IMXRT: 3232,
+ }
+ 
+ OTA_TYPE_UPDATE_APP = 0x00
