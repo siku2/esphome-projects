@@ -5,14 +5,13 @@
   esphome,
   esphomeUnwrapped,
   sdl2,
+  pythonFiles,
 }:
 let
   python = pkgs.python3;
   nixGL =
     lib.optional pkgs.stdenv.hostPlatform.isLinux
       nixgl.packages.${pkgs.stdenv.hostPlatform.system}.nixGLIntel;
-
-  pythonFiles = lib.fileset.fileFilter (file: file.hasExt "py");
 
   cliSrc = lib.fileset.toSource {
     root = ../cli;
@@ -99,7 +98,6 @@ in
   inherit
     bean
     pythonDev
-    pythonFiles
     cliSrc
     nixGL
     ;
