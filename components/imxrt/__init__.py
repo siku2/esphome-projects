@@ -6,6 +6,7 @@ from esphome.components.zephyr import (
     copy_files as zephyr_copy_files,
 )
 from esphome.components.zephyr import (
+    zephyr_add_overlay,
     zephyr_add_prj_conf,
     zephyr_data,
     zephyr_set_core_data,
@@ -40,7 +41,6 @@ from . import framework
 from .const import (
     CONF_BOARD_ROOT,
     CONF_CONFIRM_AFTER,
-    CONF_DEVICETREE_OVERLAY,
     CONF_MODULES,
     CONF_REVERT_AFTER,
     CONF_TOOLCHAIN_PATH,
@@ -86,7 +86,6 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_BOARD_ROOT): cv.Any(
                 cv.directory, cv.ensure_list(cv.directory)
             ),
-            cv.Optional(CONF_DEVICETREE_OVERLAY): cv.ensure_list(cv.file_),
             cv.Optional(CONF_ZEPHYR_BASE): cv.directory,
             cv.Optional(CONF_MODULES): cv.ensure_list(cv.directory),
             cv.Optional(CONF_TOOLCHAIN_PATH): cv.directory,
@@ -138,6 +137,10 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("NEWLIB_LIBC_FLOAT_PRINTF", True)
     zephyr_add_prj_conf("REBOOT", True)
     zephyr_add_prj_conf("WATCHDOG", True)
+    # ESPHome feeds the watchdog behind the watchdog0 alias
+    zephyr_add_overlay(
+        '/ { aliases { watchdog0 = &wdog0; }; };\n&wdog0 { status = "okay"; };\n'
+    )
     zephyr_add_prj_conf("HWINFO", True)
     zephyr_add_prj_conf("TOOLCHAIN_CROSS_COMPILE_SUPPORTS_GNU_EXTENSIONS", True)
     zephyr_add_prj_conf("TOOLCHAIN_CROSS_COMPILE_SUPPORTS_THREAD_LOCAL_STORAGE", True)

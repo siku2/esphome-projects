@@ -1,7 +1,6 @@
 DOMAIN = "imxrt"
 
 CONF_BOARD_ROOT = "board_root"
-CONF_DEVICETREE_OVERLAY = "devicetree_overlay"
 CONF_ZEPHYR_BASE = "zephyr_base"
 CONF_MODULES = "modules"
 CONF_TOOLCHAIN_PATH = "toolchain_path"

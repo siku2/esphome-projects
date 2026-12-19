@@ -124,35 +124,17 @@ def test_image_size_limit(framework, dts, tmp_path):
 def test_build_is_stale_when_inputs_change(framework, tmp_path):
     (tmp_path / "CMakeCache.txt").write_text(
         "BOARD:STRING=board\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
-        "EXTRA_DTC_OVERLAY_FILE:UNINITIALIZED=/o\n"
         "ZEPHYR_TOOLCHAIN_VARIANT:STRING=cross-compile\n"
     )
-    args = ("board", ["/a", "/b"], ["/o"], "cross-compile")
+    args = ("board", ["/a", "/b"], "cross-compile")
     assert not framework._is_stale(tmp_path, False, *args)
     assert framework._is_stale(tmp_path, True, *args)
+    assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "board", ["/a"], "cross-compile")
+    assert framework._is_stale(tmp_path, False, "board", ["/a", "/b"], "gnuarmemb")
     assert framework._is_stale(
-        tmp_path, False, "other", ["/a", "/b"], ["/o"], "cross-compile"
+        tmp_path / "missing", False, "board", [], "cross-compile"
     )
-    assert framework._is_stale(
-        tmp_path, False, "board", ["/a"], ["/o"], "cross-compile"
-    )
-    assert framework._is_stale(
-        tmp_path, False, "board", ["/a", "/b"], [], "cross-compile"
-    )
-    assert framework._is_stale(
-        tmp_path, False, "board", ["/a", "/b"], ["/o"], "gnuarmemb"
-    )
-    assert framework._is_stale(
-        tmp_path / "missing", False, "board", [], [], "cross-compile"
-    )
-
-
-def test_devicetree_overlays_are_resolved(framework, tmp_path):
-    assert framework.devicetree_overlays({}) == []
-    config = {"devicetree_overlay": [str(tmp_path / "a.overlay")]}
-    assert framework.devicetree_overlays(config) == [
-        str((tmp_path / "a.overlay").resolve())
-    ]
 
 
 CMAKE_LISTS = """\
