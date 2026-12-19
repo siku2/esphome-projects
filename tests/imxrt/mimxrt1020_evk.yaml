@@ -1,0 +1,35 @@
+esphome:
+  name: test-imxrt-mimxrt1020-evk
+  friendly_name: Test i.MX RT MIMXRT1020-EVK
+
+external_components:
+- source:
+    type: local
+    path: ../../components
+  components: [imxrt]
+
+imxrt:
+  board: mimxrt1020_evk
+  variant: mimxrt1021
+  devicetree_overlay: mimxrt1020_evk.overlay
+
+logger:
+
+ethernet:
+  type: ZEPHYR
+
+api:
+  encryption: {}
+  listen_backlog: 4
+  max_connections: 4
+  max_send_queue: 8
+
+socket:
+  implementation: bsd_sockets
+
+ota:
+- platform: esphome
+
+sensor:
+- platform: uptime
+  name: Uptime

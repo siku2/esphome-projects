@@ -40,6 +40,7 @@ from . import framework
 from .const import (
     CONF_BOARD_ROOT,
     CONF_CONFIRM_AFTER,
+    CONF_DEVICETREE_OVERLAY,
     CONF_MODULES,
     CONF_REVERT_AFTER,
     CONF_TOOLCHAIN_PATH,
@@ -85,6 +86,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_BOARD_ROOT): cv.Any(
                 cv.directory, cv.ensure_list(cv.directory)
             ),
+            cv.Optional(CONF_DEVICETREE_OVERLAY): cv.ensure_list(cv.file_),
             cv.Optional(CONF_ZEPHYR_BASE): cv.directory,
             cv.Optional(CONF_MODULES): cv.ensure_list(cv.directory),
             cv.Optional(CONF_TOOLCHAIN_PATH): cv.directory,

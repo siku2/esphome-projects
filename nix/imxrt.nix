@@ -2,7 +2,6 @@
   pkgs,
   lib,
   esphome,
-  boardDir,
 }:
 let
   python = pkgs.python3;
@@ -44,19 +43,15 @@ let
       fetchZephyr "zephyr" "d6e5dc6ae358a6bbe05d040e0428e4161f09d006"
         "sha256-yUulf01nuayfpZPMPCtWzM/BTEGwoFU9muCu/M1P6Hc=";
     patches = [
-      (boardDir + "/mcuboot/flexspi-nor-mx25l3233f.patch")
-      (boardDir + "/mcuboot/mimxrt1021-src.patch")
+      ../components/imxrt/patches/zephyr/flexspi-nor-mx25l3233f.patch
+      ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
     ];
   };
-  mcubootSrc = pkgs.applyPatches {
-    name = "zephyr-mcuboot-patched";
-    src = pkgs.fetchFromGitHub {
-      owner = "mcu-tools";
-      repo = "mcuboot";
-      rev = "725d63c9d5bc1bb572d802e7a768daf504186daf";
-      hash = "sha256-OHur1Z0FJaK7P1evHYilbEeSweBlaM1leg1/XYDwzNg=";
-    };
-    patches = [ (boardDir + "/mcuboot/mcuboot-swap-serial-wait.patch") ];
+  mcubootSrc = pkgs.fetchFromGitHub {
+    owner = "mcu-tools";
+    repo = "mcuboot";
+    rev = "725d63c9d5bc1bb572d802e7a768daf504186daf";
+    hash = "sha256-OHur1Z0FJaK7P1evHYilbEeSweBlaM1leg1/XYDwzNg=";
   };
   zephyrModules = pkgs.runCommand "zephyr-modules" { } ''
     mkdir $out
@@ -131,11 +126,19 @@ let
 in
 {
   inherit
-    zephyr
-    zephyrModules
-    mcubootSrc
     zephyrEnv
     zephyrTools
-    esphomeImxrt
+    mcubootSrc
     ;
+  packages = {
+    esphome-imxrt = esphomeImxrt;
+    imxrt-zephyr = zephyr;
+    imxrt-zephyr-modules = zephyrModules;
+  };
+  zephyrShell = pkgs.mkShell (
+    zephyrEnv
+    // {
+      packages = zephyrTools;
+    }
+  );
 }

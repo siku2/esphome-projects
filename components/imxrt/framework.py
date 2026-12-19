@@ -23,6 +23,7 @@ from esphome.types import ConfigType
 
 from .const import (
     CONF_BOARD_ROOT,
+    CONF_DEVICETREE_OVERLAY,
     CONF_MODULES,
     CONF_TOOLCHAIN_PATH,
     CONF_ZEPHYR_BASE,
@@ -70,6 +71,10 @@ def board_roots(config: ConfigType) -> list[str]:
     if not roots:
         roots = [r for r in os.environ.get(ENV_BOARD_ROOT, "").split(os.pathsep) if r]
     return [str(Path(r).resolve()) for r in roots]
+
+
+def devicetree_overlays(config: ConfigType) -> list[str]:
+    return [str(Path(f).resolve()) for f in config.get(CONF_DEVICETREE_OVERLAY, [])]
 
 
 def zephyr_version(config: ConfigType, default: cv.Version) -> cv.Version:
@@ -227,6 +232,7 @@ def _is_stale(
     cmake_lists_changed: bool,
     board: str,
     roots: list[str],
+    overlays: list[str],
     toolchain_variant: str,
 ) -> bool:
     cached = _cached_cmake_values(out / "CMakeCache.txt")
@@ -234,6 +240,7 @@ def _is_stale(
         cmake_lists_changed
         or cached.get("BOARD") != board
         or cached.get("BOARD_ROOT", "") != ";".join(roots)
+        or cached.get("EXTRA_DTC_OVERLAY_FILE", "") != ";".join(overlays)
         or cached.get("ZEPHYR_TOOLCHAIN_VARIANT") != toolchain_variant
     )
 
@@ -244,12 +251,14 @@ def compile_firmware(config: ConfigType) -> None:
     out = build_dir()
     source_dir = CORE.relative_build_path("zephyr")
     roots = board_roots(config)
+    overlays = devicetree_overlays(config)
 
     if out.is_dir() and _is_stale(
         out,
         cmake_lists_changed,
         config[CONF_BOARD],
         roots,
+        overlays,
         env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
     ):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
@@ -269,6 +278,8 @@ def compile_firmware(config: ConfigType) -> None:
     ]
     if roots:
         configure.append(f"-DBOARD_ROOT={';'.join(roots)}")
+    if overlays:
+        configure.append(f"-DEXTRA_DTC_OVERLAY_FILE={';'.join(overlays)}")
     if not (out / "build.ninja").is_file() and not run_command_ok(
         configure, env=env, stream_output=True
     ):

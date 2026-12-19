@@ -1,19 +1,17 @@
 {
   pkgs,
   lib,
-  esphome,
+  imxrt,
 }:
 let
   boardDir = ../boards/sureflap/ihb_v2;
-  imxrt = import ./imxrt.nix {
-    inherit
-      pkgs
-      lib
-      esphome
-      boardDir
-      ;
+  inherit (imxrt) zephyrEnv zephyrTools;
+
+  mcubootSrc = pkgs.applyPatches {
+    name = "ihb-v2-mcuboot-src";
+    src = imxrt.mcubootSrc;
+    patches = [ (boardDir + "/mcuboot/mcuboot-swap-serial-wait.patch") ];
   };
-  inherit (imxrt) zephyrEnv zephyrTools mcubootSrc;
 
   mcuboot = pkgs.stdenv.mkDerivation (
     zephyrEnv
@@ -44,15 +42,6 @@ let
 in
 {
   packages = {
-    esphome-imxrt = imxrt.esphomeImxrt;
-    imxrt-zephyr = imxrt.zephyr;
-    imxrt-zephyr-modules = imxrt.zephyrModules;
     ihb-v2-mcuboot = mcuboot;
   };
-  zephyrShell = pkgs.mkShell (
-    zephyrEnv
-    // {
-      packages = zephyrTools;
-    }
-  );
 }
