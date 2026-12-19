@@ -197,49 +197,6 @@ def test_generate_cmake_lists(framework):
     assert written == {Path("/b/zephyr/CMakeLists.txt"): CMAKE_LISTS}
 
 
-def test_ota_options_for_esphome_platform(imxrt):
-    with (
-        patch.object(CORE, "config", {"ota": [{"platform": "esphome"}]}),
-        patch.object(imxrt, "zephyr_add_prj_conf") as add,
-    ):
-        imxrt._ota_to_code()
-    assert {call.args[0] for call in add.call_args_list} == {
-        "FLASH",
-        "FLASH_MAP",
-        "STREAM_FLASH",
-        "IMG_ERASE_PROGRESSIVELY",
-        "PSA_CRYPTO",
-        "MBEDTLS",
-        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
-        "PSA_WANT_ALG_MD5",
-        "PSA_WANT_ALG_SHA_256",
-        "HARDWARE_DEVICE_CS_GENERATOR",
-    }
-
-
-def test_no_ota_options_without_esphome_platform(imxrt):
-    with (
-        patch.object(CORE, "config", {}),
-        patch.object(imxrt, "zephyr_add_prj_conf") as add,
-    ):
-        imxrt._ota_to_code()
-    add.assert_not_called()
-
-
-def test_revert_must_follow_confirm(imxrt):
-    import esphome.config_validation as cv
-    from esphome.core import TimePeriod
-
-    config = {
-        "confirm_after": TimePeriod(seconds=60),
-        "revert_after": TimePeriod(seconds=60),
-    }
-    with pytest.raises(cv.Invalid):
-        imxrt._final_validate(config)
-    config["revert_after"] = TimePeriod(seconds=300)
-    imxrt._final_validate(config)
-
-
 def test_renamed_options(imxrt):
     prj_conf = {
         "CONFIG_NET_SOCKETS_POLL_MAX": (8, True),
@@ -251,23 +208,3 @@ def test_renamed_options(imxrt):
         "CONFIG_POSIX_TIMERS": (True, True),
         "CONFIG_CPP": (True, True),
     }
-
-
-def test_txt_record_escapes_and_prefixes_length(imxrt):
-    record = imxrt.txt_record([("friendly_name", 'A "B" \\ \u00e4')])
-    assert record == ('"\\030" "friendly_name=A \\042B\\042 \\134 \\303\\244"')
-
-
-def test_txt_record_joins_entries(imxrt):
-    assert imxrt.txt_record([("a", "b"), ("c", "d")]) == '"\\003" "a=b" "\\003" "c=d"'
-
-
-def test_txt_record_rejects_long_entry(imxrt):
-    imxrt.txt_record([("k", "v" * 253)])
-    with pytest.raises(EsphomeError, match="'k' is 256 bytes"):
-        imxrt.txt_record([("k", "v" * 254)])
-
-
-def test_txt_record_counts_bytes_not_characters(imxrt):
-    with pytest.raises(EsphomeError):
-        imxrt.txt_record([("k", "\u00e4" * 127)])

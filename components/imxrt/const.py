@@ -4,8 +4,6 @@ CONF_BOARD_ROOT = "board_root"
 CONF_ZEPHYR_BASE = "zephyr_base"
 CONF_MODULES = "modules"
 CONF_TOOLCHAIN_PATH = "toolchain_path"
-CONF_CONFIRM_AFTER = "confirm_after"
-CONF_REVERT_AFTER = "revert_after"
 
 VARIANTS = ("mimxrt1021",)
 

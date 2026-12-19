@@ -35,8 +35,3 @@ def framework(imxrt):
 @pytest.fixture(scope="session")
 def devicetree(imxrt):
     return load(f"{MODULE}.devicetree", PACKAGE_DIR / "devicetree.py")
-
-
-@pytest.fixture(scope="session")
-def pwm_output(imxrt):
-    return load(f"{MODULE}.output", PACKAGE_DIR / "output.py")
