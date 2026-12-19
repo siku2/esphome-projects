@@ -1,4 +1,4 @@
-{ pkgs, lib }:
+{ pkgs }:
 let
   # The nixpkgs sdl2-config has an empty includedir and prints -I/SDL2.
   sdl2 = pkgs.SDL2.overrideAttrs (old: {

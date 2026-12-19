@@ -30,41 +30,46 @@
         "x86_64-darwin"
       ];
 
+      pythonFiles = lib.fileset.fileFilter (file: file.hasExt "py");
+
       perSystem = lib.genAttrs systems (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          esphomePkgs = import ./nix/esphome.nix { inherit pkgs lib; };
-          inherit (esphomePkgs)
+          inherit (import ./nix/esphome.nix { inherit pkgs; })
             sdl2
             esphomeUnwrapped
             esphome
             clangd
             validateConfigs
             ;
-          beanPkgs = import ./nix/bean.nix {
-            inherit
-              pkgs
-              lib
-              nixgl
-              esphome
-              esphomeUnwrapped
-              sdl2
-              ;
-          };
-          inherit (beanPkgs) bean pythonDev nixGL;
+          inherit
+            (import ./nix/bean.nix {
+              inherit
+                pkgs
+                lib
+                nixgl
+                esphome
+                esphomeUnwrapped
+                sdl2
+                pythonFiles
+                ;
+            })
+            bean
+            cliSrc
+            pythonDev
+            nixGL
+            ;
           ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib esphome; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
-          inherit
-            esphome
-            bean
-            treefmt
-            validateConfigs
-            ;
-          ihbV2Packages = ihbV2.packages;
-          imxrtZephyrShell = ihbV2.zephyrShell;
+          formatter = treefmt.config.build.wrapper;
+
+          packages = ihbV2.packages // {
+            inherit esphome bean;
+          };
+
           checks = import ./nix/checks.nix {
             inherit
               pkgs
@@ -74,10 +79,27 @@
               pythonDev
               esphomeUnwrapped
               bean
+              cliSrc
+              pythonFiles
               ;
-            inherit (beanPkgs) cliSrc pythonFiles;
           };
-          defaultShell = import ./nix/shell.nix {
+
+          apps = {
+            validate-configs = {
+              type = "app";
+              program = lib.getExe validateConfigs;
+              meta.description = "Run `esphome config` on every device configuration";
+            };
+            bean = {
+              type = "app";
+              program = lib.getExe bean;
+              meta.description = "Simulate, provision, debug and calibrate the ESPHome projects";
+            };
+          };
+
+          devShells.zephyr-imxrt = ihbV2.zephyrShell;
+
+          devShells.default = import ./nix/shell.nix {
             inherit
               pkgs
               esphome
@@ -93,49 +115,12 @@
           };
         }
       );
-
-      forSystems = f: lib.mapAttrs (_: f) perSystem;
     in
-    {
-      formatter = forSystems ({ treefmt, ... }: treefmt.config.build.wrapper);
-
-      packages = forSystems (
-        {
-          esphome,
-          bean,
-          ihbV2Packages,
-          ...
-        }:
-        ihbV2Packages
-        // {
-          inherit esphome bean;
-        }
-      );
-
-      checks = forSystems ({ checks, ... }: checks);
-
-      apps = forSystems (
-        { validateConfigs, bean, ... }:
-        {
-          validate-configs = {
-            type = "app";
-            program = lib.getExe validateConfigs;
-            meta.description = "Run `esphome config` on every device configuration";
-          };
-          bean = {
-            type = "app";
-            program = lib.getExe bean;
-            meta.description = "Simulate, provision, debug and calibrate the ESPHome projects";
-          };
-        }
-      );
-
-      devShells = forSystems (
-        { defaultShell, imxrtZephyrShell, ... }:
-        {
-          zephyr-imxrt = imxrtZephyrShell;
-          default = defaultShell;
-        }
-      );
-    };
+    lib.genAttrs [
+      "formatter"
+      "packages"
+      "checks"
+      "apps"
+      "devShells"
+    ] (output: lib.mapAttrs (_: outputs: outputs.${output}) perSystem);
 }
