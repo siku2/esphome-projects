@@ -101,6 +101,7 @@ class Pet {
   void set_time_outside(sensor::Sensor *sensor) { this->time_outside_ = sensor; }
   void set_entries(sensor::Sensor *sensor) { this->entries_ = sensor; }
   void set_exits(sensor::Sensor *sensor) { this->exits_ = sensor; }
+  void set_trips(sensor::Sensor *sensor) { this->trips_ = sensor; }
   void set_hesitations(sensor::Sensor *sensor) { this->hesitations_ = sensor; }
   void set_prey(sensor::Sensor *sensor) { this->prey_ = sensor; }
 
@@ -152,11 +153,15 @@ class Pet {
   sensor::Sensor *time_outside_{nullptr};
   sensor::Sensor *entries_{nullptr};
   sensor::Sensor *exits_{nullptr};
+  sensor::Sensor *trips_{nullptr};
   sensor::Sensor *hesitations_{nullptr};
   sensor::Sensor *prey_{nullptr};
   ESPPreferenceObject stats_pref_;
   Stats stats_{};
   uint32_t stats_saved_at_{0};
+  void count_trip_();
+  ESPPreferenceObject trips_pref_;
+  uint32_t trip_count_{0};
   ESPPreferenceObject inside_pref_;
   surenet::TagCode tag_{};
   bool has_tag_{false};

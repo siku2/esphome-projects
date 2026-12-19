@@ -78,6 +78,7 @@ CONF_TIME_INSIDE = "time_inside"
 CONF_TIME_OUTSIDE = "time_outside"
 CONF_ENTRIES = "entries"
 CONF_EXITS = "exits"
+CONF_TRIPS = "trips"
 CONF_HESITATIONS = "hesitations"
 CONF_PREY = "prey"
 CONF_PROVISIONED = "provisioned"
@@ -164,6 +165,7 @@ _PET_LABELS_SCHEMA = cv.Schema(
         cv.Optional(CONF_TIME_OUTSIDE, default="Time Outside"): cv.string_strict,
         cv.Optional(CONF_ENTRIES, default="Entries"): cv.string_strict,
         cv.Optional(CONF_EXITS, default="Exits"): cv.string_strict,
+        cv.Optional(CONF_TRIPS, default="Trips Outside"): cv.string_strict,
         cv.Optional(CONF_HESITATIONS, default="Hesitations"): cv.string_strict,
         cv.Optional(CONF_PREY, default="Prey"): cv.string_strict,
     }
@@ -179,6 +181,7 @@ _PET_TIME_SCHEMA = sensor.sensor_schema(
 _PET_COUNT_ICONS = (
     (CONF_ENTRIES, "mdi:import", "set_entries"),
     (CONF_EXITS, "mdi:export", "set_exits"),
+    (CONF_TRIPS, "mdi:map-marker-path", "set_trips"),
     (CONF_HESITATIONS, "mdi:help-circle-outline", "set_hesitations"),
     (CONF_PREY, "mdi:rodent", "set_prey"),
 )

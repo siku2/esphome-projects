@@ -129,6 +129,8 @@ void Pet::setup() {
   this->last_exit_.restore(this->key("last_exit"));
   this->stats_pref_ = make_stable_preference<Stats>(this->key("stats"));
   this->stats_pref_.load(&this->stats_);
+  this->trips_pref_ = make_stable_preference<uint32_t>(this->key("trips"));
+  this->trips_pref_.load(&this->trip_count_);
   this->publish_stats_(this->hub_->unix_time());
 }
 
@@ -160,6 +162,7 @@ void Pet::publish_stats_(int64_t now) {
   this->time_outside_->publish_state(outside / 3600.0f);
   this->entries_->publish_state(this->stats_.entries);
   this->exits_->publish_state(this->stats_.exits);
+  this->trips_->publish_state(this->trip_count_);
   this->hesitations_->publish_state(this->stats_.hesitations);
   this->prey_->publish_state(this->stats_.prey);
 }
@@ -227,6 +230,9 @@ void Pet::on_movement(bool inside, int64_t time) {
   if (time >= this->hub_->unix_time_min())
     now = time;
   this->accrue_(now);
+  const bool was_inside = this->inside_->has_state() && this->inside_->state;
+  if (!inside || was_inside)
+    this->count_trip_();
   this->inside_->publish_state(inside);
   this->inside_pref_.save(&inside);
   if (now == 0)
@@ -240,6 +246,12 @@ void Pet::on_movement(bool inside, int64_t time) {
   Movement &movement = inside ? this->last_entry_ : this->last_exit_;
   movement.show(time);
   movement.pref.save(&time);
+}
+
+void Pet::count_trip_() {
+  this->trip_count_++;
+  this->trips_->publish_state(this->trip_count_);
+  this->trips_pref_.save(&this->trip_count_);
 }
 
 void Pet::on_hesitation() {
@@ -261,6 +273,8 @@ void Pet::toggle() {
   ESP_LOGI(TAG, "%s is now %s", this->name_, inside ? "inside" : "outside");
   const int64_t now = this->hub_->unix_time();
   this->accrue_(now);
+  if (!inside && this->inside_->has_state())
+    this->count_trip_();
   this->inside_->publish_state(inside);
   this->inside_pref_.save(&inside);
   if (now == 0)

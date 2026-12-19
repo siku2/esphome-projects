@@ -49,6 +49,7 @@ surenet_hub:
     time_outside: "${i18n.surenethub[language].time_outside}"
     entries: "${i18n.surenethub[language].entries}"
     exits: "${i18n.surenethub[language].exits}"
+    trips: "${i18n.surenethub[language].trips}"
     hesitations: "${i18n.surenethub[language].hesitations}"
     prey: "${i18n.surenethub[language].prey}"
   flap_device_id: "surenet_flap_device"
