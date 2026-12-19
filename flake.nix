@@ -137,7 +137,10 @@
             src =
               fetchZephyr "zephyr" "d6e5dc6ae358a6bbe05d040e0428e4161f09d006"
                 "sha256-yUulf01nuayfpZPMPCtWzM/BTEGwoFU9muCu/M1P6Hc=";
-            patches = [ ./boards/sureflap/hub/mcuboot/flexspi-nor-mx25l3233f.patch ];
+            patches = [
+              ./boards/sureflap/hub/mcuboot/flexspi-nor-mx25l3233f.patch
+              ./boards/sureflap/hub/mcuboot/mimxrt1021-src.patch
+            ];
           };
           hubMcubootSrc = pkgs.applyPatches {
             name = "zephyr-mcuboot-patched";
