@@ -123,18 +123,15 @@ def test_image_size_limit(framework, dts, tmp_path):
 
 def test_build_is_stale_when_inputs_change(framework, tmp_path):
     (tmp_path / "CMakeCache.txt").write_text(
-        "BOARD:STRING=board\nBOARD_ROOT:UNINITIALIZED=/a;/b\n"
-        "ZEPHYR_TOOLCHAIN_VARIANT:STRING=cross-compile\n"
+        "BOARD:STRING=board\nBOARD_ROOT:UNINITIALIZED=/a;/b\nZEPHYR_BASE:PATH=/zephyr\n"
     )
-    args = ("board", ["/a", "/b"], "cross-compile")
-    assert not framework._is_stale(tmp_path, False, *args)
-    assert framework._is_stale(tmp_path, True, *args)
-    assert framework._is_stale(tmp_path, False, "other", ["/a", "/b"], "cross-compile")
-    assert framework._is_stale(tmp_path, False, "board", ["/a"], "cross-compile")
-    assert framework._is_stale(tmp_path, False, "board", ["/a", "/b"], "gnuarmemb")
-    assert framework._is_stale(
-        tmp_path / "missing", False, "board", [], "cross-compile"
-    )
+    expected = {"BOARD": "board", "BOARD_ROOT": "/a;/b", "ZEPHYR_BASE": "/zephyr"}
+    assert not framework._is_stale(tmp_path, False, expected)
+    assert not framework._is_stale(tmp_path, False, {**expected, "CROSS_COMPILE": ""})
+    assert framework._is_stale(tmp_path, True, expected)
+    assert framework._is_stale(tmp_path, False, {**expected, "BOARD": "other"})
+    assert framework._is_stale(tmp_path, False, {**expected, "ZEPHYR_BASE": "/new"})
+    assert framework._is_stale(tmp_path / "missing", False, expected)
 
 
 CMAKE_LISTS = """\

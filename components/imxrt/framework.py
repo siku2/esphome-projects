@@ -222,19 +222,10 @@ def _cached_cmake_values(cache: Path) -> dict[str, str]:
     }
 
 
-def _is_stale(
-    out: Path,
-    cmake_lists_changed: bool,
-    board: str,
-    roots: list[str],
-    toolchain_variant: str,
-) -> bool:
+def _is_stale(out: Path, cmake_lists_changed: bool, expected: dict[str, str]) -> bool:
     cached = _cached_cmake_values(out / "CMakeCache.txt")
-    return (
-        cmake_lists_changed
-        or cached.get("BOARD") != board
-        or cached.get("BOARD_ROOT", "") != ";".join(roots)
-        or cached.get("ZEPHYR_TOOLCHAIN_VARIANT") != toolchain_variant
+    return cmake_lists_changed or any(
+        cached.get(key, "") != value for key, value in expected.items()
     )
 
 
@@ -245,13 +236,15 @@ def compile_firmware(config: ConfigType) -> None:
     source_dir = CORE.relative_build_path("zephyr")
     roots = board_roots(config)
 
-    if out.is_dir() and _is_stale(
-        out,
-        cmake_lists_changed,
-        config[CONF_BOARD],
-        roots,
-        env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
-    ):
+    expected = {
+        "BOARD": config[CONF_BOARD],
+        "BOARD_ROOT": ";".join(roots),
+        "ZEPHYR_BASE": env["ZEPHYR_BASE"],
+        "ZEPHYR_MODULES": env.get("ZEPHYR_MODULES", ""),
+        "ZEPHYR_TOOLCHAIN_VARIANT": env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
+        "CROSS_COMPILE": env.get("CROSS_COMPILE", ""),
+    }
+    if out.is_dir() and _is_stale(out, cmake_lists_changed, expected):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
         rmtree(out)
 
