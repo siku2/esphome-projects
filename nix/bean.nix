@@ -25,6 +25,7 @@ let
   pythonDev = python.withPackages (ps: [
     ps.aioesphomeapi
     ps.aiohttp
+    ps.cbor2
     ps.cryptography
     esphomeUnwrapped
     ps.mypy
@@ -47,6 +48,7 @@ let
     dependencies = [
       python.pkgs.aioesphomeapi
       python.pkgs.aiohttp
+      python.pkgs.cbor2
       python.pkgs.cryptography
       esphomeUnwrapped
       python.pkgs.numpy

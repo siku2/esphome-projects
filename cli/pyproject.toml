@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
   "aiohttp",
   "aioesphomeapi",
+  "cbor2",
   "cryptography",
   "esphome",
   "numpy",

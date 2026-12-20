@@ -82,7 +82,9 @@
           root = ../.;
           fileset = lib.fileset.unions [
             ../components/imxrt
+            ../boards/sureflap/ihb_v2
             ../tests/imxrt/mimxrt1020_evk.yaml
+            ../tests/imxrt/ihb_v2.yaml
           ];
         };
       }
@@ -92,6 +94,7 @@
         chmod -R u+w "$TMPDIR/work"
         cd "$TMPDIR/work/tests/imxrt"
         esphome config mimxrt1020_evk.yaml
+        esphome config ihb_v2.yaml
         touch "$out"
       '';
 

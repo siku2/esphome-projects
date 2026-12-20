@@ -1,0 +1,5 @@
+board:
+  name: sureflap_ihb_v2
+  full_name: SureFlap iHB v2
+  socs:
+    - name: mimxrt1021
