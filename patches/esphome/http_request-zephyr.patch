@@ -36,7 +36,11 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.cpp b/esphome/components/http_request/http_request_zephyr.cpp
 --- a/esphome/components/http_request/http_request_zephyr.cpp
 +++ b/esphome/components/http_request/http_request_zephyr.cpp
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,658 @@
++#ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
++#define MBEDTLS_ALLOW_PRIVATE_ACCESS
++#endif
++
 +#include "http_request_zephyr.h"
 +
 +#ifdef USE_ZEPHYR
@@ -47,6 +51,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +#include <cstring>
 +#include <string>
 +
++#include <mbedtls/md.h>
++#include <mbedtls/pk.h>
 +#include <mbedtls/x509_crt.h>
 +#include <zephyr/net/socket.h>
 +#include <zephyr/net/tls_credentials.h>
@@ -64,6 +70,57 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +static constexpr size_t MAX_LINE_LENGTH = 2048;
 +static constexpr size_t SEND_CHUNK_SIZE = 1024;
 +static constexpr uint32_t ERROR_DURATION_MS = 1000;
++
++static uint16_t read_u16(const uint8_t *p) { return p[0] | (p[1] << 8); }
++static uint32_t read_u32(const uint8_t *p) {
++  return p[0] | (p[1] << 8) | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
++}
++
++// Bundle layout: u16 count, count x u32 entry offset, then the entries sorted by subject name.
++// An entry is u16 name length, u16 key length, the DER subject name and the DER public key info.
++static const uint8_t *find_bundle_entry(const uint8_t *bundle, const uint8_t *name, size_t name_len) {
++  size_t low = 0;
++  size_t high = read_u16(bundle);
++  while (low < high) {
++    size_t mid = low + (high - low) / 2;
++    const uint8_t *entry = bundle + read_u32(bundle + 2 + 4 * mid);
++    size_t entry_len = read_u16(entry);
++    int order = memcmp(name, entry + 4, std::min(name_len, entry_len));
++    if (order == 0 && name_len != entry_len)
++      order = name_len < entry_len ? -1 : 1;
++    if (order == 0)
++      return entry;
++    if (order < 0)
++      high = mid;
++    else
++      low = mid + 1;
++  }
++  return nullptr;
++}
++
++// Only the topmost certificate of the chain is flagged as not trusted. The dummy CA credential that
++// makes mbedtls ask for verification never matches, so the signature is checked against the bundle here.
++static int verify_with_bundle(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
++  if ((*flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) == 0)
++    return 0;
++  const uint8_t *entry = find_bundle_entry(static_cast<const uint8_t *>(ctx), crt->issuer_raw.p, crt->issuer_raw.len);
++  if (entry == nullptr)
++    return 0;
++  mbedtls_pk_context key;
++  mbedtls_pk_init(&key);
++  bool trusted = false;
++  if (mbedtls_pk_parse_public_key(&key, entry + 4 + read_u16(entry), read_u16(entry + 2)) == 0) {
++    const mbedtls_md_info_t *md = mbedtls_md_info_from_type(crt->sig_md);
++    unsigned char hash[MBEDTLS_MD_MAX_SIZE];
++    trusted = md != nullptr && mbedtls_md(md, crt->tbs.p, crt->tbs.len, hash) == 0 &&
++              mbedtls_pk_verify_ext(crt->sig_pk, &key, crt->sig_md, hash, mbedtls_md_get_size(md), crt->sig.p,
++                                    crt->sig.len) == 0;
++  }
++  mbedtls_pk_free(&key);
++  if (trusted)
++    *flags &= ~MBEDTLS_X509_BADCERT_NOT_TRUSTED;
++  return 0;
++}
 +
 +static bool parse_url(const std::string &url, ParsedUrl &out) {
 +  size_t scheme_end = url.find("://");
@@ -166,10 +223,11 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +
 +void HttpRequestZephyr::dump_config() {
 +  HttpRequestComponent::dump_config();
-+  ESP_LOGCONFIG(TAG,
-+                "  Verify SSL: %s\n"
-+                "  CA Certificates: %u",
-+                YESNO(this->verify_ssl_), (unsigned) this->ca_certificates_.size());
++  ESP_LOGCONFIG(TAG, "  Verify SSL: %s", YESNO(this->verify_ssl_));
++  if (this->bundle_ != nullptr)
++    ESP_LOGCONFIG(TAG, "  CA Certificates: bundle with %u roots", (unsigned) read_u16(this->bundle_));
++  else
++    ESP_LOGCONFIG(TAG, "  CA Certificates: %u", (unsigned) this->ca_certificates_.size());
 +}
 +
 +void HttpRequestZephyr::fail_(const char *url) {
@@ -212,7 +270,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    }
 +    container->set_secure(parsed.secure);
 +    container->reset_response_();
-+    if (!container->connect_(parsed, this->verify_ssl_ ? &this->ca_tags_ : nullptr) ||
++    if (!container->connect_(parsed, this->verify_ssl_ ? &this->ca_tags_ : nullptr, this->bundle_) ||
 +        !container->send_request_(current_method, parsed, body, send_body, request_headers, this->useragent_) ||
 +        !container->read_head_(lower_case_collect_headers)) {
 +      container->end();
@@ -280,7 +338,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +  this->rx_.reset();
 +}
 +
-+bool HttpContainerZephyr::connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags) {
++bool HttpContainerZephyr::connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags,
++                                   const uint8_t *bundle) {
 +  struct zsock_addrinfo hints {};
 +  hints.ai_family = AF_INET;
 +  hints.ai_socktype = SOCK_STREAM;
@@ -308,6 +367,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +         (zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_CERT_NOCOPY, &nocopy, sizeof(nocopy)) != 0 ||
 +          zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, ca_tags->data(),
 +                           ca_tags->size() * sizeof(sec_tag_t)) != 0)) ||
++        (ca_tags != nullptr && bundle != nullptr && !this->set_bundle_verification_(bundle)) ||
 +        zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, url.host.c_str(), url.host.size() + 1) != 0) {
 +      ESP_LOGE(TAG, "Could not set the TLS options: errno %d", errno);
 +      zsock_freeaddrinfo(res);
@@ -329,6 +389,13 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +  if (this->rx_ == nullptr)
 +    this->rx_ = std::make_unique<uint8_t[]>(RX_BUFFER_SIZE);
 +  return true;
++}
++
++bool HttpContainerZephyr::set_bundle_verification_(const uint8_t *bundle) {
++  struct zsock_tls_cert_verify_cb callback = {reinterpret_cast<void *>(verify_with_bundle),
++                                              const_cast<uint8_t *>(bundle)};
++  return zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_CERT_VERIFY_CALLBACK, &callback, sizeof(callback)) ==
++         0;
 +}
 +
 +int HttpContainerZephyr::send_all_(const uint8_t *data, size_t len) {
@@ -409,7 +476,12 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    }
 +    std::string line = std::move(this->line_);
 +    this->line_.clear();
++    const bool truncated = this->line_truncated_;
 +    if (!status_seen) {
++      if (truncated) {
++        ESP_LOGE(TAG, "Status line too long");
++        return false;
++      }
 +      if (line.size() < 12 || line.compare(0, 7, "HTTP/1.") != 0) {
 +        ESP_LOGE(TAG, "Invalid status line: %s", line.c_str());
 +        return false;
@@ -427,6 +499,15 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    if (colon == std::string::npos)
 +      continue;
 +    std::string name = str_lower_case(line.substr(0, colon));  // NOLINT
++    if (truncated) {
++      // Long headers such as content-security-policy are ignored unless the client needs them
++      if (name == "content-length" || name == "transfer-encoding" || name == "location" ||
++          should_collect_header(collect_headers, name)) {
++        ESP_LOGE(TAG, "Header too long: %s", name.c_str());
++        return false;
++      }
++      continue;
++    }
 +    size_t value_start = line.find_first_not_of(" \t", colon + 1);
 +    std::string value = value_start == std::string::npos ? "" : line.substr(value_start);
 +    ESP_LOGD(TAG, "Received response header, name: %s, value: %s", name.c_str(), value.c_str());
@@ -494,6 +575,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +}
 +
 +int HttpContainerZephyr::read_line_(uint32_t timeout_ms) {
++  if (this->line_.empty())
++    this->line_truncated_ = false;
 +  while (true) {
 +    if (this->rx_pos_ >= this->rx_len_) {
 +      if (this->sock_ < 0)
@@ -511,8 +594,9 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +      return 1;
 +    }
 +    if (this->line_.size() >= MAX_LINE_LENGTH)
-+      return -EMSGSIZE;
-+    this->line_ += c;
++      this->line_truncated_ = true;
++    else
++      this->line_ += c;
 +  }
 +}
 +
@@ -532,7 +616,10 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    char *end = nullptr;
 +    unsigned long size = strtoul(this->line_.c_str(), &end, 16);
 +    bool valid = end != this->line_.c_str();
++    const bool truncated = this->line_truncated_;
 +    this->line_.clear();
++    if (truncated)
++      return -EMSGSIZE;
 +    if (!valid)
 +      return -EBADMSG;
 +    if (size == 0) {
@@ -611,7 +698,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h b/esphome/components/http_request/http_request_zephyr.h
 --- a/esphome/components/http_request/http_request_zephyr.h
 +++ b/esphome/components/http_request/http_request_zephyr.h
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +#pragma once
 +
 +#include "http_request.h"
@@ -648,7 +735,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h
 + protected:
 +  friend class HttpRequestZephyr;
 +
-+  bool connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags);
++  bool connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags, const uint8_t *bundle);
++  bool set_bundle_verification_(const uint8_t *bundle);
 +  bool send_request_(const char *method, const ParsedUrl &url, const std::string &body, bool send_body,
 +                     const std::vector<Header> &request_headers, const char *useragent);
 +  bool read_head_(const std::vector<std::string> &collect_headers);
@@ -659,7 +747,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h
 +  /// negative errno. A timeout is -ETIMEDOUT and a read with nothing available is -EAGAIN.
 +  int read_raw_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
 +  int read_socket_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
-+  /// Returns 1 when line_ holds a complete line
++  /// Returns 1 when line_ holds a complete line. Bytes past MAX_LINE_LENGTH are dropped and set line_truncated_.
 +  int read_line_(uint32_t timeout_ms);
 +  int read_body_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
 +  int read_chunked_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
@@ -674,6 +762,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h
 +  uint32_t timeout_ms_{0};
 +  int sock_{-1};
 +  bool until_close_{false};
++  bool line_truncated_{false};
 +  bool chunk_crlf_pending_{false};
 +};
 +
@@ -688,6 +777,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h
 +
 +  void set_verify_ssl(bool verify_ssl) { this->verify_ssl_ = verify_ssl; }
 +  void add_ca_certificate(const uint8_t *data, size_t size) { this->ca_certificates_.push_back({data, size}); }
++  void set_certificate_bundle(const uint8_t *bundle) { this->bundle_ = bundle; }
 +
 + protected:
 +  std::shared_ptr<HttpContainer> perform(const char *url, const char *method, const std::string &body,
@@ -703,6 +793,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h
 +  };
 +  std::vector<DerCertificate> ca_certificates_;
 +  std::vector<sec_tag_t> ca_tags_;
++  const uint8_t *bundle_{nullptr};
 +};
 +
 +}  // namespace esphome::http_request
@@ -732,7 +823,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
  from esphome.helpers import IS_MACOS
  from esphome.types import ConfigType
  
-+from .zephyr_roots import DEFAULT_ROOT_CERTIFICATES
++from .zephyr_bundle import default_bundle
 +
  DEPENDENCIES = ["network"]
  AUTO_LOAD = ["json", "watchdog"]
@@ -775,16 +866,13 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
      ),
      validate_ssl_verification,
  )
-@@ -186,6 +199,52 @@
+@@ -186,6 +199,53 @@
  FINAL_VALIDATE_SCHEMA = default_watchdog_timeout
  
  
 +def _zephyr_ca_certificates(config: ConfigType) -> list[bytes]:
-+    """The CA certificates in DER form, as the TLS credentials of Zephyr cannot parse PEM."""
-+    if ca_cert_path := config.get(CONF_CA_CERTIFICATE_PATH):
-+        pem = Path(ca_cert_path).read_bytes()
-+    else:
-+        pem = DEFAULT_ROOT_CERTIFICATES.encode()
++    """The CA certificates of the user in DER form, as the TLS credentials of Zephyr cannot parse PEM."""
++    pem = Path(config[CONF_CA_CERTIFICATE_PATH]).read_bytes()
 +    try:
 +        certificates = x509.load_pem_x509_certificates(pem)
 +    except ValueError as err:
@@ -792,7 +880,9 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +    return [cert.public_bytes(serialization.Encoding.DER) for cert in certificates]
 +
 +
-+def _zephyr_to_code(config: ConfigType, certificate_count: int) -> None:
++def _zephyr_to_code(
++    config: ConfigType, certificate_count: int, use_bundle: bool = False
++) -> None:
 +    """TLS sockets use mbedtls, which allocates from the libc heap."""
 +    from esphome.components.zephyr import zephyr_add_prj_conf
 +
@@ -819,6 +909,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +    zephyr_add_prj_conf(
 +        "NET_SOCKETS_TLS_MAX_CONTEXTS", config[CONF_MAX_CONCURRENT_REQUESTS]
 +    )
++    if use_bundle:
++        zephyr_add_prj_conf("NET_SOCKETS_TLS_CERT_VERIFY_CALLBACK", True)
 +    # Every certificate is a credential with its own tag, and the sockets list all tags
 +    if certificate_count:
 +        zephyr_add_prj_conf("TLS_MAX_CREDENTIALS_NUMBER", certificate_count)
@@ -828,15 +920,20 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
  async def to_code(config: ConfigType) -> None:
      var = cg.new_Pvariable(config[CONF_ID])
      cg.add(var.set_timeout(config[CONF_TIMEOUT]))
-@@ -230,6 +289,18 @@
+@@ -230,6 +290,29 @@
  
          else:
              esp32.allow_insecure_tls()
 +    if CORE.using_zephyr and not CORE.is_nrf52:
-+        certificates = (
-+            _zephyr_ca_certificates(config) if config[CONF_VERIFY_SSL] else []
-+        )
-+        _zephyr_to_code(config, len(certificates))
++        bundle = None
++        certificates: list[bytes] = []
++        if config[CONF_VERIFY_SSL]:
++            if config.get(CONF_CA_CERTIFICATE_PATH):
++                certificates = _zephyr_ca_certificates(config)
++            else:
++                bundle, dummy = default_bundle()
++                certificates = [dummy]
++        _zephyr_to_code(config, len(certificates), bundle is not None)
 +        cg.add(var.set_verify_ssl(config[CONF_VERIFY_SSL]))
 +        for index, der in enumerate(certificates):
 +            array = cg.progmem_array(
@@ -844,10 +941,16 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +                list(der),
 +            )
 +            cg.add(var.add_ca_certificate(array, len(der)))
++        if bundle is not None:
++            array = cg.progmem_array(
++                ID("http_request_ca_bundle", is_declaration=True, type=cg.uint8),
++                list(bundle),
++            )
++            cg.add(var.set_certificate_bundle(array))
      if CORE.is_esp8266:
          cg.add_library("ESP8266HTTPClient", None)
      if CORE.is_rp2 and CORE.using_arduino:
-@@ -430,5 +501,8 @@
+@@ -430,5 +513,8 @@
              PlatformFramework.ESP32_ARDUINO,
              PlatformFramework.ESP32_IDF,
          },
@@ -867,58 +970,111 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/ota/__init__.py b/esp
      ),
  )
  
-diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_roots.py b/esphome/components/http_request/zephyr_roots.py
---- a/esphome/components/http_request/zephyr_roots.py
-+++ b/esphome/components/http_request/zephyr_roots.py
-@@ -0,0 +1,48 @@
-+# ISRG Root X1 and ISRG Root X2 from the Mozilla CA bundle
-+DEFAULT_ROOT_CERTIFICATES = """\
-+-----BEGIN CERTIFICATE-----
-+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
-+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
-+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
-+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
-+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
-+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
-+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
-+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
-+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
-+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
-+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
-+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
-+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
-+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
-+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
-+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
-+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
-+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
-+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
-+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
-+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
-+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
-+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
-+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
-+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
-+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
-+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
-+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
-+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
-+-----END CERTIFICATE-----
-+-----BEGIN CERTIFICATE-----
-+MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
-+CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
-+R3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBYMjAeFw0yMDA5MDQwMDAwMDBaFw00
-+MDA5MTcxNjAwMDBaME8xCzAJBgNVBAYTAlVTMSkwJwYDVQQKEyBJbnRlcm5ldCBT
-+ZWN1cml0eSBSZXNlYXJjaCBHcm91cDEVMBMGA1UEAxMMSVNSRyBSb290IFgyMHYw
-+EAYHKoZIzj0CAQYFK4EEACIDYgAEzZvVn4CDCuwJSvMWSj5cz3es3mcFDR0HttwW
-++1qLFNvicWDEukWVEYmO6gbf9yoWHKS5xcUy4APgHoIYOIvXRdgKam7mAHf7AlF9
-+ItgKbppbd9/w+kHsOdx1ymgHDB/qo0IwQDAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0T
-+AQH/BAUwAwEB/zAdBgNVHQ4EFgQUfEKWrt5LSDv6kviejM9ti6lyN5UwCgYIKoZI
-+zj0EAwMDaAAwZQIwe3lORlCEwkSHRhtFcP9Ymd70/aTSVaYgLXTWNLxBo1BfASdW
-+tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1
-+/q4AaOeMSQ+2b1tbFfLn
-+-----END CERTIFICATE-----
-+"""
+diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_bundle.py b/esphome/components/http_request/zephyr_bundle.py
+--- a/esphome/components/http_request/zephyr_bundle.py
++++ b/esphome/components/http_request/zephyr_bundle.py
+@@ -0,0 +1,101 @@
++import base64
++import csv
++from pathlib import Path
++import re
++import struct
++
++from esphome.core import EsphomeError
++
++CERTIFICATE_DIRECTORY = Path(__file__).parent / "idf_certificates"
++ROOT_CERTIFICATES = "cacrt_all.pem"
++COMMON_AUTHORITIES = "cmn_crt_authorities.csv"
++
++_PEM_ENTRY = re.compile(
++    r"^(?P<name>[^\n#][^\n]*)\n=+\n-----BEGIN CERTIFICATE-----\n"
++    r"(?P<body>[A-Za-z0-9+/=\n]+)-----END CERTIFICATE-----",
++    re.MULTILINE,
++)
++
++
++def parse_roots(pem: str) -> dict[str, bytes]:
++    """Maps the name above each certificate of the Mozilla bundle to its DER."""
++    return {
++        match["name"].strip(): base64.b64decode(match["body"])
++        for match in _PEM_ENTRY.finditer(pem)
++    }
++
++
++def parse_authorities(text: str) -> set[str]:
++    rows = list(csv.reader(text.splitlines()))
++    return {row[1] for row in rows[1:] if len(row) > 1}
++
++
++def _element(data: bytes, pos: int) -> tuple[int, int, int]:
++    """Returns the tag, the start of the content and the end of the element."""
++    tag = data[pos]
++    length = data[pos + 1]
++    start = pos + 2
++    if length & 0x80:
++        count = length & 0x7F
++        length = int.from_bytes(data[start : start + count], "big")
++        start += count
++    if start + length > len(data):
++        raise ValueError("truncated DER element")
++    return tag, start, start + length
++
++
++def name_and_key(certificate: bytes) -> tuple[bytes, bytes]:
++    """The DER subject name and public key info, exactly as encoded in the certificate."""
++    _, pos, _ = _element(certificate, 0)
++    _, pos, _ = _element(certificate, pos)
++    fields = []
++    while len(fields) < 6:
++        tag, start, end = _element(certificate, pos)
++        if tag != 0xA0:
++            fields.append(certificate[pos:end])
++        pos = end
++    return fields[4], fields[5]
++
++
++def build_bundle(certificates: list[bytes]) -> bytes:
++    """Packs the subject names and public keys, sorted by name, for lookups by binary search.
++
++    The layout is a u16 count, one u32 offset per entry and then the entries. An entry
++    is a u16 name length, a u16 key length, the name and the key. All numbers are
++    little endian.
++    """
++    entries = sorted(name_and_key(certificate) for certificate in certificates)
++    offset = 2 + 4 * len(entries)
++    offsets = []
++    body = b""
++    for name, key in entries:
++        offsets.append(offset + len(body))
++        body += struct.pack("<HH", len(name), len(key)) + name + key
++    return (
++        struct.pack("<H", len(entries))
++        + struct.pack(f"<{len(offsets)}I", *offsets)
++        + body
++    )
++
++
++def select_roots(roots: dict[str, bytes], authorities: set[str]) -> list[bytes]:
++    missing = authorities - roots.keys()
++    if missing:
++        raise EsphomeError(
++            f"Certificate authorities not found in the root list: {', '.join(sorted(missing))}"
++        )
++    return [roots[name] for name in sorted(authorities)]
++
++
++def default_bundle() -> tuple[bytes, bytes]:
++    """The bundle that ESPHome on ESP32 uses by default, and the smallest root in it.
++
++    mbedtls only runs its verify callback when it has a CA to check against. The root
++    returned here serves as that CA.
++    """
++    roots = parse_roots((CERTIFICATE_DIRECTORY / ROOT_CERTIFICATES).read_text())
++    authorities = parse_authorities(
++        (CERTIFICATE_DIRECTORY / COMMON_AUTHORITIES).read_text()
++    )
++    certificates = select_roots(roots, authorities)
++    return build_bundle(certificates), min(certificates, key=len)
 diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/components/ota/__init__.py
 --- a/esphome/components/ota/__init__.py
 +++ b/esphome/components/ota/__init__.py

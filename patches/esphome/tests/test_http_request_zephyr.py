@@ -1,10 +1,15 @@
+import datetime
+import struct
 from unittest.mock import patch
 
 import esphome.config_validation as cv
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from esphome.components import http_request, ota
+from esphome.components.http_request import zephyr_bundle
 from esphome.const import (
     CONF_OTA,
     CONF_PLATFORM,
@@ -113,31 +118,54 @@ def test_no_credential_options_without_certificates():
     assert "TLS_MAX_CREDENTIALS_NUMBER" not in options
 
 
-def der(pem: str) -> list[bytes]:
-    return [
-        cert.public_bytes(serialization.Encoding.DER)
-        for cert in x509.load_pem_x509_certificates(pem.encode())
-    ]
+def make_certificate(subject, issuer, key, issuer_key, ca=True):
+    now = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    return (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject)]))
+        .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer)]))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now)
+        .not_valid_after(now + datetime.timedelta(days=365))
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+        .sign(issuer_key, hashes.SHA256())
+    )
 
 
-def test_default_roots_are_converted_to_der():
+def pem_of(*certificates):
+    return b"".join(c.public_bytes(serialization.Encoding.PEM) for c in certificates)
+
+
+def lookup(bundle: bytes, name: bytes):
+    """Mirrors the binary search of the device"""
+    count = struct.unpack_from("<H", bundle)[0]
+    low, high = 0, count
+    while low < high:
+        mid = (low + high) // 2
+        (offset,) = struct.unpack_from("<I", bundle, 2 + 4 * mid)
+        name_len, key_len = struct.unpack_from("<HH", bundle, offset)
+        entry = bundle[offset + 4 : offset + 4 + name_len]
+        if name == entry:
+            return bundle[offset + 4 + name_len : offset + 4 + name_len + key_len]
+        if name < entry:
+            high = mid
+        else:
+            low = mid + 1
+    return None
+
+
+def test_ca_certificate_path_is_converted_to_der(tmp_path):
     use_platform("imxrt")
-    certificates = http_request._zephyr_ca_certificates({})
-    assert len(certificates) == 2
-    assert all(cert[0] == 0x30 for cert in certificates)
-    assert certificates == der(http_request.DEFAULT_ROOT_CERTIFICATES)
-
-
-def test_user_file_replaces_the_default_roots(tmp_path):
-    use_platform("imxrt")
-    first, second = der(http_request.DEFAULT_ROOT_CERTIFICATES)
+    key = ec.generate_private_key(ec.SECP256R1())
+    first = make_certificate("first", "first", key, key)
+    second = make_certificate("second", "second", key, key)
     path = tmp_path / "ca.pem"
-    path.write_text(http_request.DEFAULT_ROOT_CERTIFICATES)
+    path.write_bytes(pem_of(first, second))
     config = {http_request.CONF_CA_CERTIFICATE_PATH: path}
-    assert http_request._zephyr_ca_certificates(config) == [first, second]
-    pem = http_request.DEFAULT_ROOT_CERTIFICATES
-    path.write_text(pem[: pem.index("-----BEGIN", 10)])
-    assert http_request._zephyr_ca_certificates(config) == [first]
+    assert http_request._zephyr_ca_certificates(config) == [
+        c.public_bytes(serialization.Encoding.DER) for c in (first, second)
+    ]
 
 
 def test_invalid_user_file_is_rejected(tmp_path):
@@ -148,6 +176,95 @@ def test_invalid_user_file_is_rejected(tmp_path):
         http_request._zephyr_ca_certificates(
             {http_request.CONF_CA_CERTIFICATE_PATH: path}
         )
+
+
+def test_bundle_option_is_added_on_request():
+    use_platform("imxrt")
+    config = {"max_concurrent_requests": 1}
+    options = collect_options(http_request._zephyr_to_code, config, 1, True)
+    assert options["NET_SOCKETS_TLS_CERT_VERIFY_CALLBACK"] is True
+    options = collect_options(http_request._zephyr_to_code, config, 1)
+    assert "NET_SOCKETS_TLS_CERT_VERIFY_CALLBACK" not in options
+
+
+def test_pem_bundle_is_split_by_name():
+    key = ec.generate_private_key(ec.SECP256R1())
+    first = make_certificate("first", "first", key, key)
+    second = make_certificate("second", "second", key, key)
+    pem = (
+        "## comment\n\nFirst Root\n==========\n"
+        + pem_of(first).decode()
+        + "\nSecond Root\n===========\n"
+        + pem_of(second).decode()
+    )
+    roots = zephyr_bundle.parse_roots(pem)
+    assert roots == {
+        "First Root": first.public_bytes(serialization.Encoding.DER),
+        "Second Root": second.public_bytes(serialization.Encoding.DER),
+    }
+
+
+def test_authorities_are_read_from_the_second_column():
+    text = 'Owner,Name\nA,Root 1\n"B, Inc",Root 2\n'
+    assert zephyr_bundle.parse_authorities(text) == {"Root 1", "Root 2"}
+
+
+def test_unknown_authority_is_rejected():
+    with pytest.raises(EsphomeError, match="Root 2"):
+        zephyr_bundle.select_roots({"Root 1": b""}, {"Root 1", "Root 2"})
+
+
+def test_bundle_lookup_finds_the_issuer_and_its_key():
+    keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(5)]
+    roots = [
+        make_certificate(f"root {i}", f"root {i}", k, k) for i, k in enumerate(keys)
+    ]
+    bundle = zephyr_bundle.build_bundle(
+        [r.public_bytes(serialization.Encoding.DER) for r in roots]
+    )
+    intermediate_key = ec.generate_private_key(ec.SECP256R1())
+    intermediate = make_certificate("intermediate", "root 3", intermediate_key, keys[3])
+    key = lookup(bundle, intermediate.issuer.public_bytes())
+    assert key is not None
+    public = serialization.load_der_public_key(key)
+    public.verify(
+        intermediate.signature,
+        intermediate.tbs_certificate_bytes,
+        ec.ECDSA(hashes.SHA256()),
+    )
+    other = make_certificate("intermediate", "unknown", intermediate_key, keys[0])
+    assert lookup(bundle, other.issuer.public_bytes()) is None
+
+
+def test_bundle_names_are_sorted_and_prefixes_do_not_match():
+    key = ec.generate_private_key(ec.SECP256R1())
+    names = ["b", "ab", "a", "abc", "c"]
+    certificates = [make_certificate(n, n, key, key) for n in names]
+    bundle = zephyr_bundle.build_bundle(
+        [c.public_bytes(serialization.Encoding.DER) for c in certificates]
+    )
+    for certificate in certificates:
+        assert lookup(bundle, certificate.subject.public_bytes()) is not None
+    missing = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "abcd")])
+    assert lookup(bundle, missing.public_bytes()) is None
+
+
+def test_default_bundle_holds_the_common_authorities():
+    directory = zephyr_bundle.CERTIFICATE_DIRECTORY
+    roots = zephyr_bundle.parse_roots((directory / "cacrt_all.pem").read_text())
+    authorities = zephyr_bundle.parse_authorities(
+        (directory / "cmn_crt_authorities.csv").read_text()
+    )
+    bundle, dummy = zephyr_bundle.default_bundle()
+    assert struct.unpack_from("<H", bundle)[0] == len(authorities)
+    for name in authorities:
+        certificate = x509.load_der_x509_certificate(roots[name])
+        key = lookup(bundle, certificate.subject.public_bytes())
+        assert key == certificate.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    assert dummy in roots.values()
+    assert len(dummy) == min(len(roots[name]) for name in authorities)
 
 
 def test_ota_backend_is_compiled_for_any_ota_platform():

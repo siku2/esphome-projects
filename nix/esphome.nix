@@ -12,8 +12,23 @@ let
         --replace-fail "in /SDL2 " 'in ''${includedir}/SDL2 '
     '';
   });
+  # The root certificates of ESPHome on ESP32, from the ESP-IDF version it builds with
+  idfCertificate =
+    name: hash:
+    pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/espressif/esp-idf/v5.5.6/components/mbedtls/esp_crt_bundle/${name}";
+      inherit hash;
+    };
+  idfRootCertificates = idfCertificate "cacrt_all.pem" "sha256-UKYnfsaRE/AMX9RfCei5eks+MtqjXTqVqzATelU4bO8=";
+  idfCommonAuthorities = idfCertificate "cmn_crt_authorities.csv" "sha256-+cKRIp64Z2IPPe75uqP8LR4NoQIbaCvqHDHz6F+Ya3k=";
   esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
     patches = (old.patches or [ ]) ++ imxrt.esphomePatches;
+    postInstall = (old.postInstall or "") + ''
+      directory=$out/${pkgs.python3.sitePackages}/esphome/components/http_request/idf_certificates
+      mkdir -p "$directory"
+      cp ${idfRootCertificates} "$directory/cacrt_all.pem"
+      cp ${idfCommonAuthorities} "$directory/cmn_crt_authorities.csv"
+    '';
     # The nixpkgs test suite takes minutes and does not cover the patches
     doCheck = false;
   });
