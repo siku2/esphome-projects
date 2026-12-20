@@ -244,6 +244,8 @@ def compile_firmware(config: ConfigType) -> None:
         "ZEPHYR_MODULES": env.get("ZEPHYR_MODULES", ""),
         "ZEPHYR_TOOLCHAIN_VARIANT": env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
         "CROSS_COMPILE": env.get("CROSS_COMPILE", ""),
+        "MBEDTLS_FATAL_WARNINGS": "OFF",
+        "TF_PSA_CRYPTO_FATAL_WARNINGS": "OFF",
     }
     if out.is_dir() and _is_stale(out, cmake_lists_changed, expected):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
@@ -259,6 +261,9 @@ def compile_firmware(config: ConfigType) -> None:
         f"-DBOARD={config[CONF_BOARD]}",
         "-DCMAKE_BUILD_TYPE=MinSizeRel",
         "-DTOOLCHAIN_HAS_GLIBCXX=ON",
+        # GCC 15 reports an array bounds warning in the Mbed TLS GCM code
+        "-DMBEDTLS_FATAL_WARNINGS=OFF",
+        "-DTF_PSA_CRYPTO_FATAL_WARNINGS=OFF",
         f"-DUSER_CACHE_DIR={out.parent / '.zephyr-cache'}",
     ]
     if roots:

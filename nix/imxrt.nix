@@ -20,6 +20,7 @@ let
       ../patches/esphome/zephyr-kconfig-name.patch
       ../patches/esphome/socket-zephyr.patch
       ../patches/esphome/time-zephyr.patch
+      ../patches/esphome/http_request-zephyr.patch
       ../patches/esphome/imxrt-platform.patch
     ];
   });

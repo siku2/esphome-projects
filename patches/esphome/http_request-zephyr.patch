@@ -1,0 +1,961 @@
+diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
+--- a/esphome/components/esphome/ota/__init__.py
++++ b/esphome/components/esphome/ota/__init__.py
+@@ -362,21 +362,6 @@
+     cg.add_define("USE_OTA_DEFLATE")
+ 
+ 
+-def _zephyr_to_code() -> None:
+-    """The backend writes the new image to the MCUboot secondary slot."""
+-    from esphome.components.zephyr import zephyr_add_prj_conf
+-
+-    for option in (
+-        "FLASH",
+-        "FLASH_MAP",
+-        "STREAM_FLASH",
+-        "IMG_MANAGER",
+-        "MCUBOOT_IMG_MANAGER",
+-        "IMG_ERASE_PROGRESSIVELY",
+-    ):
+-        zephyr_add_prj_conf(option, True)
+-
+-
+ @coroutine_with_priority(CoroPriority.OTA_UPDATES)
+ async def to_code(config: ConfigType) -> None:
+     var = cg.new_Pvariable(config[CONF_ID])
+@@ -402,9 +387,6 @@
+     if not (CORE.is_esp8266 or CORE.is_rp2):
+         enable_deflate()
+ 
+-    if CORE.using_zephyr:
+-        _zephyr_to_code()
+-
+     # One key per device: an api encryption block supplies it (static or
+     # runtime) and offers; the ota block only adds the requirement
+     api_conf = CORE.config.get(CONF_API) or {}
+diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.cpp b/esphome/components/http_request/http_request_zephyr.cpp
+--- a/esphome/components/http_request/http_request_zephyr.cpp
++++ b/esphome/components/http_request/http_request_zephyr.cpp
+@@ -0,0 +1,569 @@
++#include "http_request_zephyr.h"
++
++#ifdef USE_ZEPHYR
++
++#include <algorithm>
++#include <cerrno>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++
++#include <mbedtls/platform.h>
++#include <zephyr/net/socket.h>
++#include <zephyr/net/tls_credentials.h>
++
++#include "esphome/components/network/util.h"
++#include "esphome/core/application.h"
++#include "esphome/core/log.h"
++
++namespace esphome::http_request {
++
++ESPHOME_LOG_TAG(TAG, "http_request.zephyr");
++
++static constexpr sec_tag_t CA_SEC_TAG_BASE = 0x4854;
++static constexpr size_t RX_BUFFER_SIZE = 256;
++static constexpr size_t MAX_LINE_LENGTH = 2048;
++static constexpr size_t SEND_CHUNK_SIZE = 1024;
++static constexpr uint32_t ERROR_DURATION_MS = 1000;
++
++static bool parse_url(const std::string &url, ParsedUrl &out) {
++  size_t scheme_end = url.find("://");
++  if (scheme_end == std::string::npos)
++    return false;
++  if (url.compare(0, scheme_end, "https") == 0) {
++    out.secure = true;
++  } else if (url.compare(0, scheme_end, "http") == 0) {
++    out.secure = false;
++  } else {
++    return false;
++  }
++  size_t authority_start = scheme_end + 3;
++  size_t authority_end = url.find_first_of("/?#", authority_start);
++  if (authority_end == std::string::npos)
++    authority_end = url.size();
++  std::string authority = url.substr(authority_start, authority_end - authority_start);
++  size_t at = authority.rfind('@');
++  if (at != std::string::npos) {
++    out.userinfo = authority.substr(0, at);
++    authority.erase(0, at + 1);
++  }
++  size_t colon = authority.rfind(':');
++  out.port = out.secure ? 443 : 80;
++  if (colon != std::string::npos && authority.find(']', colon) == std::string::npos) {
++    char *end = nullptr;
++    unsigned long port = strtoul(authority.c_str() + colon + 1, &end, 10);
++    if (*end != '\0' || port == 0 || port > 65535)
++      return false;
++    out.port = static_cast<uint16_t>(port);
++    out.host = authority.substr(0, colon);
++  } else {
++    out.host = authority;
++  }
++  if (out.host.empty())
++    return false;
++  out.authority = authority;
++  size_t path_end = url.find('#', authority_end);
++  out.path = url.substr(authority_end, path_end == std::string::npos ? std::string::npos : path_end - authority_end);
++  if (out.path.empty() || out.path[0] != '/')
++    out.path.insert(0, "/");
++  return true;
++}
++
++static std::string percent_decode(const std::string &value) {
++  std::string result;
++  result.reserve(value.size());
++  for (size_t i = 0; i < value.size(); i++) {
++    if (value[i] == '%' && i + 2 < value.size() && isxdigit(static_cast<unsigned char>(value[i + 1])) &&
++        isxdigit(static_cast<unsigned char>(value[i + 2]))) {
++      result += static_cast<char>(strtol(value.substr(i + 1, 2).c_str(), nullptr, 16));
++      i += 2;
++    } else {
++      result += value[i];
++    }
++  }
++  return result;
++}
++
++/// The URL that a Location header points to, or an empty string when it cannot be followed
++static std::string resolve_location(const ParsedUrl &base, const std::string &location) {
++  const char *scheme = base.secure ? "https:" : "http:";
++  if (location.starts_with("http://") || location.starts_with("https://"))
++    return location;
++  if (location.starts_with("//"))
++    return scheme + location;
++  std::string origin = std::string(scheme) + "//" + base.authority;
++  if (location.starts_with("/"))
++    return origin + location;
++  if (location.empty())
++    return {};
++  size_t query = base.path.find('?');
++  std::string directory = base.path.substr(0, query);
++  directory.erase(directory.rfind('/') + 1);
++  return origin + directory + location;
++}
++
++void HttpRequestZephyr::setup() {
++  HttpRequestComponent::setup();
++#ifndef CONFIG_MBEDTLS_ENABLE_HEAP
++  // The stub allocator of a build without standard functions fails every allocation
++  mbedtls_platform_set_calloc_free(calloc, free);
++#endif
++  if (!this->verify_ssl_)
++    return;
++  for (size_t i = 0; i < this->ca_certificates_.size(); i++) {
++    sec_tag_t tag = CA_SEC_TAG_BASE + i;
++    const auto &certificate = this->ca_certificates_[i];
++    int err = tls_credential_add(tag, TLS_CREDENTIAL_CA_CERTIFICATE, certificate.data, certificate.size);
++    if (err != 0) {
++      ESP_LOGE(TAG, "Could not add CA certificate %u: %d", (unsigned) i, err);
++      this->mark_failed();
++      return;
++    }
++    this->ca_tags_.push_back(tag);
++  }
++}
++
++void HttpRequestZephyr::dump_config() {
++  HttpRequestComponent::dump_config();
++  ESP_LOGCONFIG(TAG,
++                "  Verify SSL: %s\n"
++                "  CA Certificates: %u",
++                YESNO(this->verify_ssl_), (unsigned) this->ca_certificates_.size());
++}
++
++void HttpRequestZephyr::fail_(const char *url) {
++  ESP_LOGE(TAG, "HTTP Request failed; URL: %s", url);
++  this->status_momentary_error(ERROR_DURATION_MS);
++}
++
++std::shared_ptr<HttpContainer> HttpRequestZephyr::perform(const char *url, const char *method, const std::string &body,
++                                                          const std::vector<Header> &request_headers,
++                                                          const std::vector<std::string> &lower_case_collect_headers,
++                                                          uint32_t timeout_ms) {
++  if (!network::is_connected()) {
++    this->status_momentary_error(ERROR_DURATION_MS);
++    ESP_LOGE(TAG, "HTTP Request failed; Not connected to network");
++    return nullptr;
++  }
++  if (strcmp(method, "GET") != 0 && strcmp(method, "POST") != 0 && strcmp(method, "PUT") != 0 &&
++      strcmp(method, "DELETE") != 0 && strcmp(method, "PATCH") != 0) {
++    this->status_momentary_error(ERROR_DURATION_MS);
++    ESP_LOGE(TAG, "HTTP Request failed; Unsupported method");
++    return nullptr;
++  }
++
++  auto container = std::make_shared<HttpContainerZephyr>();
++  container->set_parent(this);
++  container->timeout_ms_ = timeout_ms;
++  const uint32_t start = millis();
++
++  std::string current_url = url;
++  const char *current_method = method;
++  bool send_body = true;
++  uint16_t redirects_left = this->follow_redirects_ ? this->redirect_limit_ : 0;
++
++  while (true) {
++    ParsedUrl parsed;
++    if (!parse_url(current_url, parsed)) {
++      ESP_LOGE(TAG, "HTTP Request failed; Malformed URL: %s", current_url.c_str());
++      this->status_momentary_error(ERROR_DURATION_MS);
++      return nullptr;
++    }
++    container->set_secure(parsed.secure);
++    container->reset_response_();
++    if (!container->connect_(parsed, this->verify_ssl_ ? &this->ca_tags_ : nullptr) ||
++        !container->send_request_(current_method, parsed, body, send_body, request_headers, this->useragent_) ||
++        !container->read_head_(lower_case_collect_headers)) {
++      container->end();
++      this->fail_(current_url.c_str());
++      return nullptr;
++    }
++    if (!is_redirect(container->status_code) || container->location_.empty())
++      break;
++    if (redirects_left == 0) {
++      if (this->follow_redirects_)
++        ESP_LOGW(TAG, "Reach redirect limit count=%d", this->redirect_limit_);
++      break;
++    }
++    redirects_left--;
++    std::string next_url = resolve_location(parsed, container->location_);
++    if (next_url.empty()) {
++      ESP_LOGE(TAG, "HTTP Request failed; Invalid redirect: %s", container->location_.c_str());
++      container->end();
++      this->status_momentary_error(ERROR_DURATION_MS);
++      return nullptr;
++    }
++    ESP_LOGV(TAG, "Redirecting to url: %s", next_url.c_str());
++    if (container->status_code != HTTP_STATUS_TEMPORARY_REDIRECT &&
++        container->status_code != HTTP_STATUS_PERMANENT_REDIRECT && strcmp(current_method, "GET") != 0) {
++      current_method = "GET";
++      send_body = false;
++    }
++    container->close_socket_();
++    current_url = std::move(next_url);
++  }
++
++  container->duration_ms = millis() - start;
++  if (!is_success(container->status_code)) {
++    ESP_LOGE(TAG, "HTTP Request failed; URL: %s; Code: %d", current_url.c_str(), container->status_code);
++    this->status_momentary_error(ERROR_DURATION_MS);
++    // Still return the container, so it can be used to get the status code and error message
++  }
++  return container;
++}
++
++void HttpContainerZephyr::reset_response_() {
++  this->status_code = -1;
++  this->content_length = 0;
++  this->bytes_read_ = 0;
++  this->is_chunked_ = false;
++  this->until_close_ = false;
++  this->chunk_crlf_pending_ = false;
++  this->chunk_remaining_ = 0;
++  this->rx_pos_ = 0;
++  this->rx_len_ = 0;
++  this->line_.clear();
++  this->location_.clear();
++  this->response_headers_.clear();
++}
++
++void HttpContainerZephyr::close_socket_() {
++  if (this->sock_ >= 0) {
++    zsock_close(this->sock_);
++    this->sock_ = -1;
++  }
++}
++
++void HttpContainerZephyr::end() {
++  this->close_socket_();
++  this->rx_.reset();
++}
++
++bool HttpContainerZephyr::connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags) {
++  struct zsock_addrinfo hints {};
++  hints.ai_family = AF_INET;
++  hints.ai_socktype = SOCK_STREAM;
++  struct zsock_addrinfo *res = nullptr;
++  App.feed_wdt();
++  int err = zsock_getaddrinfo(url.host.c_str(), std::to_string(url.port).c_str(), &hints, &res);
++  App.feed_wdt();
++  if (err != 0 || res == nullptr) {
++    ESP_LOGE(TAG, "Could not resolve %s: %d", url.host.c_str(), err);
++    return false;
++  }
++
++  this->sock_ = zsock_socket(res->ai_family, res->ai_socktype, url.secure ? static_cast<int>(IPPROTO_TLS_1_2) : static_cast<int>(IPPROTO_TCP));
++  if (this->sock_ < 0) {
++    ESP_LOGE(TAG, "Could not create the socket: errno %d", errno);
++    zsock_freeaddrinfo(res);
++    return false;
++  }
++
++  if (url.secure) {
++    int verify = ca_tags != nullptr ? ZSOCK_TLS_PEER_VERIFY_REQUIRED : ZSOCK_TLS_PEER_VERIFY_NONE;
++    int nocopy = ZSOCK_TLS_CERT_NOCOPY_OPTIONAL;
++    if (zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &verify, sizeof(verify)) != 0 ||
++        (ca_tags != nullptr &&
++         (zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_CERT_NOCOPY, &nocopy, sizeof(nocopy)) != 0 ||
++          zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, ca_tags->data(),
++                           ca_tags->size() * sizeof(sec_tag_t)) != 0)) ||
++        zsock_setsockopt(this->sock_, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, url.host.c_str(), url.host.size() + 1) != 0) {
++      ESP_LOGE(TAG, "Could not set the TLS options: errno %d", errno);
++      zsock_freeaddrinfo(res);
++      this->close_socket_();
++      return false;
++    }
++  }
++
++  // The handshake of a TLS socket runs inside connect()
++  err = zsock_connect(this->sock_, res->ai_addr, res->ai_addrlen);
++  int connect_errno = errno;
++  zsock_freeaddrinfo(res);
++  App.feed_wdt();
++  if (err != 0) {
++    ESP_LOGE(TAG, "Could not connect to %s:%u: errno %d", url.host.c_str(), url.port, connect_errno);
++    this->close_socket_();
++    return false;
++  }
++  if (this->rx_ == nullptr)
++    this->rx_ = std::make_unique<uint8_t[]>(RX_BUFFER_SIZE);
++  return true;
++}
++
++int HttpContainerZephyr::send_all_(const uint8_t *data, size_t len) {
++  size_t sent = 0;
++  while (sent < len) {
++    ssize_t n = zsock_send(this->sock_, data + sent, std::min(len - sent, SEND_CHUNK_SIZE), 0);
++    App.feed_wdt();
++    if (n < 0) {
++      if (errno == EAGAIN || errno == EINTR)
++        continue;
++      return -errno;
++    }
++    sent += n;
++  }
++  return 0;
++}
++
++bool HttpContainerZephyr::send_request_(const char *method, const ParsedUrl &url, const std::string &body,
++                                        bool send_body, const std::vector<Header> &request_headers,
++                                        const char *useragent) {
++  const bool default_port = url.port == (url.secure ? 443 : 80);
++  std::string request = method;
++  request += ' ';
++  request += url.path;
++  request += " HTTP/1.1\r\nHost: ";
++  request += url.authority;
++  if (!url.authority.empty() && url.authority.find(':') == std::string::npos && !default_port) {
++    request += ':';
++    request += std::to_string(url.port);
++  }
++  request += "\r\nUser-Agent: ";
++  request += useragent;
++  request += "\r\nAccept: */*\r\nConnection: close\r\n";
++  bool has_authorization = false;
++  for (const auto &header : request_headers) {
++    if (str_equals_case_insensitive(header.name, "authorization"))  // NOLINT
++      has_authorization = true;
++    request += header.name;
++    request += ": ";
++    request += header.value;
++    request += "\r\n";
++  }
++  if (!url.userinfo.empty() && !has_authorization) {
++    std::string credentials = percent_decode(url.userinfo);
++    request += "Authorization: Basic ";
++    request += base64_encode(reinterpret_cast<const uint8_t *>(credentials.data()), credentials.size());
++    request += "\r\n";
++  }
++  const bool has_body = send_body && !body.empty();
++  if (has_body || (send_body && (strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 ||
++                                 strcmp(method, "PATCH") == 0))) {
++    request += "Content-Length: ";
++    request += std::to_string(has_body ? body.size() : 0);
++    request += "\r\n";
++  }
++  request += "\r\n";
++
++  int err = this->send_all_(reinterpret_cast<const uint8_t *>(request.data()), request.size());
++  if (err == 0 && has_body)
++    err = this->send_all_(reinterpret_cast<const uint8_t *>(body.data()), body.size());
++  if (err != 0)
++    ESP_LOGE(TAG, "Could not send the request: errno %d", -err);
++  return err == 0;
++}
++
++bool HttpContainerZephyr::read_head_(const std::vector<std::string> &collect_headers) {
++  bool have_length = false;
++  bool status_seen = false;
++  while (true) {
++    int err = this->read_line_(this->timeout_ms_);
++    if (err < 0) {
++      ESP_LOGE(TAG, "Could not read the response: %d", err);
++      return false;
++    }
++    if (err == 0) {
++      ESP_LOGE(TAG, "Connection closed before the response");
++      return false;
++    }
++    std::string line = std::move(this->line_);
++    this->line_.clear();
++    if (!status_seen) {
++      if (line.size() < 12 || line.compare(0, 7, "HTTP/1.") != 0) {
++        ESP_LOGE(TAG, "Invalid status line: %s", line.c_str());
++        return false;
++      }
++      this->status_code = atoi(line.c_str() + 9);
++      // Interim responses are followed by the real one
++      if (this->status_code >= 100 && this->status_code < 200 && this->status_code != 101)
++        continue;
++      status_seen = true;
++      continue;
++    }
++    if (line.empty())
++      break;
++    size_t colon = line.find(':');
++    if (colon == std::string::npos)
++      continue;
++    std::string name = str_lower_case(line.substr(0, colon));  // NOLINT
++    size_t value_start = line.find_first_not_of(" \t", colon + 1);
++    std::string value = value_start == std::string::npos ? "" : line.substr(value_start);
++    ESP_LOGD(TAG, "Received response header, name: %s, value: %s", name.c_str(), value.c_str());
++    if (name == "content-length") {
++      this->content_length = strtoul(value.c_str(), nullptr, 10);
++      have_length = true;
++    } else if (name == "transfer-encoding") {
++      if (str_lower_case(value).find("chunked") == std::string::npos)  // NOLINT
++        ESP_LOGW(TAG, "Unsupported transfer encoding: %s", value.c_str());
++      else
++        this->is_chunked_ = true;
++    } else if (name == "location") {
++      this->location_ = value;
++    }
++    if (should_collect_header(collect_headers, name))
++      this->response_headers_.push_back({name, value});
++  }
++
++  const bool no_body = (this->status_code >= 100 && this->status_code < 200) ||
++                       this->status_code == HTTP_STATUS_NO_CONTENT || this->status_code == HTTP_STATUS_RESET_CONTENT ||
++                       this->status_code == HTTP_STATUS_NOT_MODIFIED;
++  if (this->is_chunked_) {
++    this->content_length = 0;
++  } else if (!have_length && !no_body) {
++    this->until_close_ = true;
++  }
++  return true;
++}
++
++int HttpContainerZephyr::read_socket_(uint8_t *buf, size_t max_len, uint32_t timeout_ms) {
++  const uint32_t start = millis();
++  while (true) {
++    uint32_t elapsed = millis() - start;
++    int wait_ms = elapsed >= timeout_ms ? 0 : timeout_ms - elapsed;
++    struct zsock_pollfd pfd = {.fd = this->sock_, .events = ZSOCK_POLLIN, .revents = 0};
++    int ready = zsock_poll(&pfd, 1, wait_ms);
++    App.feed_wdt();
++    if (ready < 0)
++      return -errno;
++    if (ready > 0) {
++      // A TLS socket is readable once a record has begun to arrive, but recv() needs all of it
++      ssize_t n = zsock_recv(this->sock_, buf, max_len, ZSOCK_MSG_DONTWAIT);
++      if (n >= 0)
++        return n;
++      if (errno != EAGAIN && errno != EINTR)
++        return -errno;
++    }
++    if (millis() - start >= timeout_ms)
++      return timeout_ms == 0 ? -EAGAIN : -ETIMEDOUT;
++    if (ready > 0)
++      delay(1);
++  }
++}
++
++int HttpContainerZephyr::read_raw_(uint8_t *buf, size_t max_len, uint32_t timeout_ms) {
++  if (this->rx_pos_ < this->rx_len_) {
++    size_t n = std::min(max_len, this->rx_len_ - this->rx_pos_);
++    memcpy(buf, this->rx_.get() + this->rx_pos_, n);
++    this->rx_pos_ += n;
++    return n;
++  }
++  if (this->sock_ < 0)
++    return HTTP_ERROR_CONNECTION_CLOSED;
++  return this->read_socket_(buf, max_len, timeout_ms);
++}
++
++int HttpContainerZephyr::read_line_(uint32_t timeout_ms) {
++  while (true) {
++    if (this->rx_pos_ >= this->rx_len_) {
++      if (this->sock_ < 0)
++        return HTTP_ERROR_CONNECTION_CLOSED;
++      int n = this->read_socket_(this->rx_.get(), RX_BUFFER_SIZE, timeout_ms);
++      if (n <= 0)
++        return n;
++      this->rx_pos_ = 0;
++      this->rx_len_ = n;
++    }
++    char c = static_cast<char>(this->rx_[this->rx_pos_++]);
++    if (c == '\n') {
++      if (!this->line_.empty() && this->line_.back() == '\r')
++        this->line_.pop_back();
++      return 1;
++    }
++    if (this->line_.size() >= MAX_LINE_LENGTH)
++      return -EMSGSIZE;
++    this->line_ += c;
++  }
++}
++
++int HttpContainerZephyr::read_chunked_(uint8_t *buf, size_t max_len, uint32_t timeout_ms) {
++  if (this->chunk_remaining_ == 0) {
++    int err;
++    if (this->chunk_crlf_pending_) {
++      err = this->read_line_(timeout_ms);
++      if (err <= 0)
++        return err == 0 ? HTTP_ERROR_CONNECTION_CLOSED : err;
++      this->line_.clear();
++      this->chunk_crlf_pending_ = false;
++    }
++    err = this->read_line_(timeout_ms);
++    if (err <= 0)
++      return err == 0 ? HTTP_ERROR_CONNECTION_CLOSED : err;
++    char *end = nullptr;
++    unsigned long size = strtoul(this->line_.c_str(), &end, 16);
++    bool valid = end != this->line_.c_str();
++    this->line_.clear();
++    if (!valid)
++      return -EBADMSG;
++    if (size == 0) {
++      // Skip the trailers
++      do {
++        err = this->read_line_(timeout_ms);
++        if (err <= 0)
++          return err == 0 ? HTTP_ERROR_CONNECTION_CLOSED : err;
++        valid = !this->line_.empty();
++        this->line_.clear();
++      } while (valid);
++      this->is_chunked_ = false;
++      this->content_length = this->bytes_read_;
++      return 0;
++    }
++    this->chunk_remaining_ = size;
++  }
++  int n = this->read_raw_(buf, std::min(max_len, this->chunk_remaining_), timeout_ms);
++  if (n > 0) {
++    this->chunk_remaining_ -= n;
++    this->bytes_read_ += n;
++    if (this->chunk_remaining_ == 0)
++      this->chunk_crlf_pending_ = true;
++    return n;
++  }
++  return n == 0 ? HTTP_ERROR_CONNECTION_CLOSED : n;
++}
++
++int HttpContainerZephyr::read_body_(uint8_t *buf, size_t max_len, uint32_t timeout_ms) {
++  // Check the base class: until_close_ responses have no known length
++  if (!this->until_close_ && HttpContainer::is_read_complete())
++    return 0;
++  if (max_len == 0)
++    return 0;
++  if (this->is_chunked_)
++    return this->read_chunked_(buf, max_len, timeout_ms);
++  size_t want = this->until_close_ ? max_len : std::min(max_len, this->content_length - this->bytes_read_);
++  int n = this->read_raw_(buf, want, timeout_ms);
++  if (n > 0) {
++    this->bytes_read_ += n;
++    return n;
++  }
++  if (n == 0) {
++    if (this->until_close_) {
++      this->until_close_ = false;
++      this->content_length = this->bytes_read_;
++      return 0;
++    }
++    return HTTP_ERROR_CONNECTION_CLOSED;
++  }
++  return n;
++}
++
++// WARNING: Return values differ from BSD sockets! See http_request.h for full documentation.
++// Like ESP-IDF, a read that times out returns a negative value and 0 means all content was read.
++int HttpContainerZephyr::read(uint8_t *buf, size_t max_len) {
++  const uint32_t start = millis();
++  int result = this->read_body_(buf, max_len, this->timeout_ms_);
++  App.feed_wdt();
++  this->duration_ms += millis() - start;
++  return result;
++}
++
++int HttpContainerZephyr::read_available(uint8_t *buf, size_t max_len) {
++  int result = this->read_body_(buf, max_len, 0);
++  return result == -EAGAIN ? 0 : result;
++}
++
++bool HttpContainerZephyr::is_read_complete() const {
++  return !this->until_close_ && HttpContainer::is_read_complete();
++}
++
++}  // namespace esphome::http_request
++
++#endif  // USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.h b/esphome/components/http_request/http_request_zephyr.h
+--- a/esphome/components/http_request/http_request_zephyr.h
++++ b/esphome/components/http_request/http_request_zephyr.h
+@@ -0,0 +1,96 @@
++#pragma once
++
++#include "http_request.h"
++
++#ifdef USE_ZEPHYR
++
++#include <memory>
++#include <string>
++#include <vector>
++
++#include <zephyr/net/tls_credentials.h>
++
++namespace esphome::http_request {
++
++class HttpRequestZephyr;
++
++struct ParsedUrl {
++  std::string host;
++  std::string authority;
++  std::string path;
++  std::string userinfo;
++  uint16_t port{0};
++  bool secure{false};
++};
++
++class HttpContainerZephyr : public HttpContainer {
++ public:
++  ~HttpContainerZephyr() override { this->end(); }
++  int read(uint8_t *buf, size_t max_len) override;
++  int read_available(uint8_t *buf, size_t max_len) override;
++  void end() override;
++  bool is_read_complete() const override;
++
++ protected:
++  friend class HttpRequestZephyr;
++
++  bool connect_(const ParsedUrl &url, const std::vector<sec_tag_t> *ca_tags);
++  bool send_request_(const char *method, const ParsedUrl &url, const std::string &body, bool send_body,
++                     const std::vector<Header> &request_headers, const char *useragent);
++  bool read_head_(const std::vector<std::string> &collect_headers);
++  void close_socket_();
++  void reset_response_();
++
++  /// Reads from the receive buffer first. Returns bytes read, 0 when the peer closed the connection or a
++  /// negative errno. A timeout is -ETIMEDOUT and a read with nothing available is -EAGAIN.
++  int read_raw_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
++  int read_socket_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
++  /// Returns 1 when line_ holds a complete line
++  int read_line_(uint32_t timeout_ms);
++  int read_body_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
++  int read_chunked_(uint8_t *buf, size_t max_len, uint32_t timeout_ms);
++  int send_all_(const uint8_t *data, size_t len);
++
++  std::unique_ptr<uint8_t[]> rx_;
++  std::string line_;
++  std::string location_;
++  size_t rx_pos_{0};
++  size_t rx_len_{0};
++  size_t chunk_remaining_{0};
++  uint32_t timeout_ms_{0};
++  int sock_{-1};
++  bool until_close_{false};
++  bool chunk_crlf_pending_{false};
++};
++
++class HttpRequestZephyr final : public HttpRequestComponent {
++  friend class HttpContainerZephyr;
++
++ public:
++  HttpRequestZephyr() {}
++
++  void setup() override;
++  void dump_config() override;
++
++  void set_verify_ssl(bool verify_ssl) { this->verify_ssl_ = verify_ssl; }
++  void add_ca_certificate(const uint8_t *data, size_t size) { this->ca_certificates_.push_back({data, size}); }
++
++ protected:
++  std::shared_ptr<HttpContainer> perform(const char *url, const char *method, const std::string &body,
++                                         const std::vector<Header> &request_headers,
++                                         const std::vector<std::string> &lower_case_collect_headers,
++                                         uint32_t timeout_ms) override;
++  void fail_(const char *url);
++
++  bool verify_ssl_{true};
++  struct DerCertificate {
++    const uint8_t *data;
++    size_t size;
++  };
++  std::vector<DerCertificate> ca_certificates_;
++  std::vector<sec_tag_t> ca_tags_;
++};
++
++}  // namespace esphome::http_request
++
++#endif  // USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome/components/http_request/__init__.py
+--- a/esphome/components/http_request/__init__.py
++++ b/esphome/components/http_request/__init__.py
+@@ -1,6 +1,9 @@
+ from pathlib import Path
+ from typing import Any
+ 
++from cryptography import x509
++from cryptography.hazmat.primitives import serialization
++
+ from esphome import automation
+ import esphome.codegen as cg
+ from esphome.components import esp32
+@@ -22,12 +25,14 @@
+     PlatformFramework,
+     __version__,
+ )
+-from esphome.core import CORE, ID, Lambda, TimePeriodMilliseconds
++from esphome.core import CORE, ID, EsphomeError, Lambda, TimePeriodMilliseconds
+ from esphome.cpp_generator import MockObj, TemplateArgsType
+ import esphome.final_validate as fv
+ from esphome.helpers import IS_MACOS
+ from esphome.types import ConfigType
+ 
++from .zephyr_roots import DEFAULT_ROOT_CERTIFICATES
++
+ DEPENDENCIES = ["network"]
+ AUTO_LOAD = ["json", "watchdog"]
+ DOMAIN = "http_request"
+@@ -37,6 +42,7 @@
+ HttpRequestArduino = http_request_ns.class_("HttpRequestArduino", HttpRequestComponent)
+ HttpRequestIDF = http_request_ns.class_("HttpRequestIDF", HttpRequestComponent)
+ HttpRequestHost = http_request_ns.class_("HttpRequestHost", HttpRequestComponent)
++HttpRequestZephyr = http_request_ns.class_("HttpRequestZephyr", HttpRequestComponent)
+ 
+ HttpContainer = http_request_ns.class_("HttpContainer")
+ RequestHeader = http_request_ns.struct("RequestHeader")
+@@ -127,6 +133,8 @@
+         return cv.declare_id(HttpRequestIDF)(value)
+     if CORE.is_esp8266 or CORE.is_rp2:
+         return cv.declare_id(HttpRequestArduino)(value)
++    if CORE.using_zephyr and not CORE.is_nrf52:
++        return cv.declare_id(HttpRequestZephyr)(value)
+     return NotImplementedError
+ 
+ 
+@@ -169,7 +177,11 @@
+             ),
+             cv.Optional(CONF_CA_CERTIFICATE_PATH): cv.All(
+                 cv.file_,
+-                cv.Any(cv.only_on(PLATFORM_HOST), cv.only_on_esp32),
++                cv.Any(
++                    cv.only_on(PLATFORM_HOST),
++                    cv.only_on_esp32,
++                    cv.only_with_framework("zephyr"),
++                ),
+             ),
+         }
+     ).extend(cv.COMPONENT_SCHEMA),
+@@ -179,6 +191,7 @@
+         esp_idf=cv.Version(0, 0, 0),
+         rp2_arduino=cv.Version(0, 0, 0),
+         host=cv.Version(0, 0, 0),
++        imxrt_zephyr=cv.Version(0, 0, 0),
+     ),
+     validate_ssl_verification,
+ )
+@@ -186,6 +199,54 @@
+ FINAL_VALIDATE_SCHEMA = default_watchdog_timeout
+ 
+ 
++def _zephyr_ca_certificates(config: ConfigType) -> list[bytes]:
++    """The CA certificates in DER form, as the TLS credentials of Zephyr cannot parse PEM."""
++    if ca_cert_path := config.get(CONF_CA_CERTIFICATE_PATH):
++        pem = Path(ca_cert_path).read_bytes()
++    else:
++        pem = DEFAULT_ROOT_CERTIFICATES.encode()
++    try:
++        certificates = x509.load_pem_x509_certificates(pem)
++    except ValueError as err:
++        raise EsphomeError(f"Could not read the CA certificates: {err}") from err
++    return [cert.public_bytes(serialization.Encoding.DER) for cert in certificates]
++
++
++def _zephyr_to_code(config: ConfigType, certificate_count: int) -> None:
++    """TLS sockets use mbedtls, which allocates from the libc heap."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "NET_SOCKETS_SOCKOPT_TLS",
++        "MBEDTLS_X509_CRT_PARSE_C",
++        "MBEDTLS_SSL_SERVER_NAME_INDICATION",
++        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
++        "MBEDTLS_PLATFORM_SNPRINTF_ALT",
++        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
++        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
++        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
++        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
++        "PSA_WANT_ECC_SECP_R1_384",
++        "PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY",
++        "PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY",
++    ):
++        zephyr_add_prj_conf(option, True)
++    # The AES lookup tables take 8 kB of RAM unless they stay in flash
++    zephyr_add_prj_conf("MBEDTLS_AES_ROM_TABLES", True)
++    # Static key slots are sized for the largest key and cost about 1 kB each
++    zephyr_add_prj_conf("MBEDTLS_PSA_STATIC_KEY_SLOTS", False)
++    # Servers that ignore the maximum fragment length extension send records of up to 16 kB
++    zephyr_add_prj_conf("MBEDTLS_SSL_IN_CONTENT_LEN", 16384)
++    zephyr_add_prj_conf("MBEDTLS_SSL_OUT_CONTENT_LEN", 1024)
++    zephyr_add_prj_conf(
++        "NET_SOCKETS_TLS_MAX_CONTEXTS", config[CONF_MAX_CONCURRENT_REQUESTS]
++    )
++    # Every certificate is a credential with its own tag, and the sockets list all tags
++    if certificate_count:
++        zephyr_add_prj_conf("TLS_MAX_CREDENTIALS_NUMBER", certificate_count)
++        zephyr_add_prj_conf("NET_SOCKETS_TLS_MAX_CREDENTIALS", certificate_count)
++
++
+ async def to_code(config: ConfigType) -> None:
+     var = cg.new_Pvariable(config[CONF_ID])
+     cg.add(var.set_timeout(config[CONF_TIMEOUT]))
+@@ -230,6 +291,18 @@
+ 
+         else:
+             esp32.allow_insecure_tls()
++    if CORE.using_zephyr and not CORE.is_nrf52:
++        certificates = (
++            _zephyr_ca_certificates(config) if config[CONF_VERIFY_SSL] else []
++        )
++        _zephyr_to_code(config, len(certificates))
++        cg.add(var.set_verify_ssl(config[CONF_VERIFY_SSL]))
++        for index, der in enumerate(certificates):
++            array = cg.progmem_array(
++                ID(f"http_request_ca_{index}", is_declaration=True, type=cg.uint8),
++                list(der),
++            )
++            cg.add(var.add_ca_certificate(array, len(der)))
+     if CORE.is_esp8266:
+         cg.add_library("ESP8266HTTPClient", None)
+     if CORE.is_rp2 and CORE.using_arduino:
+@@ -430,5 +503,8 @@
+             PlatformFramework.ESP32_ARDUINO,
+             PlatformFramework.ESP32_IDF,
+         },
++        # Excluded for every PlatformFramework. imxrt has none, so it keeps the files.
++        "http_request_zephyr.cpp": set(),
++        "http_request_zephyr.h": set(),
+     }
+ )
+diff -ruN -x __pycache__ a/esphome/components/http_request/ota/__init__.py b/esphome/components/http_request/ota/__init__.py
+--- a/esphome/components/http_request/ota/__init__.py
++++ b/esphome/components/http_request/ota/__init__.py
+@@ -35,6 +35,7 @@
+         esp32_arduino=cv.Version(0, 0, 0),
+         esp_idf=cv.Version(0, 0, 0),
+         rp2_arduino=cv.Version(0, 0, 0),
++        imxrt_zephyr=cv.Version(0, 0, 0),
+     ),
+ )
+ 
+diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_roots.py b/esphome/components/http_request/zephyr_roots.py
+--- a/esphome/components/http_request/zephyr_roots.py
++++ b/esphome/components/http_request/zephyr_roots.py
+@@ -0,0 +1,48 @@
++# ISRG Root X1 and ISRG Root X2 from the Mozilla CA bundle
++DEFAULT_ROOT_CERTIFICATES = """\
++-----BEGIN CERTIFICATE-----
++MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
++TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
++cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
++WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
++ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
++MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
++h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
++0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
++A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
++T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
++B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
++B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
++KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
++OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
++jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
++qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
++rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
++HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
++hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
++ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
++3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
++NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
++ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
++TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
++jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
++oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
++4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
++mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
++emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
++-----END CERTIFICATE-----
++-----BEGIN CERTIFICATE-----
++MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
++CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
++R3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBYMjAeFw0yMDA5MDQwMDAwMDBaFw00
++MDA5MTcxNjAwMDBaME8xCzAJBgNVBAYTAlVTMSkwJwYDVQQKEyBJbnRlcm5ldCBT
++ZWN1cml0eSBSZXNlYXJjaCBHcm91cDEVMBMGA1UEAxMMSVNSRyBSb290IFgyMHYw
++EAYHKoZIzj0CAQYFK4EEACIDYgAEzZvVn4CDCuwJSvMWSj5cz3es3mcFDR0HttwW
+++1qLFNvicWDEukWVEYmO6gbf9yoWHKS5xcUy4APgHoIYOIvXRdgKam7mAHf7AlF9
++ItgKbppbd9/w+kHsOdx1ymgHDB/qo0IwQDAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0T
++AQH/BAUwAwEB/zAdBgNVHQ4EFgQUfEKWrt5LSDv6kviejM9ti6lyN5UwCgYIKoZI
++zj0EAwMDaAAwZQIwe3lORlCEwkSHRhtFcP9Ymd70/aTSVaYgLXTWNLxBo1BfASdW
++tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1
++/q4AaOeMSQ+2b1tbFfLn
++-----END CERTIFICATE-----
++"""
+diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/components/ota/__init__.py
+--- a/esphome/components/ota/__init__.py
++++ b/esphome/components/ota/__init__.py
+@@ -109,8 +109,25 @@
+         cg.add_library("Updater", None)
+ 
+ 
++def _zephyr_to_code() -> None:
++    """The backend writes the new image to the MCUboot secondary slot."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "FLASH",
++        "FLASH_MAP",
++        "STREAM_FLASH",
++        "IMG_MANAGER",
++        "MCUBOOT_IMG_MANAGER",
++        "IMG_ERASE_PROGRESSIVELY",
++    ):
++        zephyr_add_prj_conf(option, True)
++
++
+ async def ota_to_code(var: MockObj, config: ConfigType) -> None:
+     await cg.past_safe_mode()
++    if CORE.using_zephyr:
++        _zephyr_to_code()
+     use_state_callback = False
+     for conf in config.get(CONF_ON_STATE_CHANGE, []):
+         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+@@ -176,9 +193,7 @@
+ 
+ 
+ def _filter_zephyr_backend_source_files() -> list[str]:
+-    uses_backend = CORE.using_zephyr and any(
+-        conf.get(CONF_PLATFORM) == CONF_ESPHOME for conf in CORE.config.get(CONF_OTA, [])
+-    )
++    uses_backend = CORE.using_zephyr and bool(CORE.config.get(CONF_OTA))
+     return [] if uses_backend else ["ota_backend_zephyr.cpp", "ota_backend_zephyr.h"]
+ 
+ 
