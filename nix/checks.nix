@@ -7,6 +7,7 @@
   esphomeUnwrapped,
   bean,
   imxrt,
+  ihbV2,
   cliSrc,
   pythonFiles,
 }:
@@ -51,6 +52,8 @@
       '';
 
   inherit bean;
+
+  inherit (ihbV2.packages) ihb-v2-mcuboot;
 
   test-imxrt =
     pkgs.runCommand "check-test-imxrt"

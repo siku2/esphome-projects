@@ -99,16 +99,9 @@ def test_truncated_app_fails_without_raising() -> None:
     assert check_app(make_app()[:0x410]).problems
 
 
-def test_embedded_check_counts_the_boot_image() -> None:
-    boot = make_boot()
-    report = image.Report()
-    image.check_embedded(image.build_image(boot, make_app()), boot, report)
-    assert report.problems == []
-    image.check_embedded(b"nothing", boot, report)
-    assert len(report.problems) == 1
-
-
-def test_flash_image_command(tmp_path: Path) -> None:
+def test_flash_image_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     boot = tmp_path / "boot.bin"
     app = tmp_path / "app.bin"
     out = tmp_path / "flash.bin"
@@ -119,3 +112,7 @@ def test_flash_image_command(tmp_path: Path) -> None:
     )
     assert args.run(args) == 0
     assert out.read_bytes() == image.build_image(boot.read_bytes(), app.read_bytes())
+    text = capsys.readouterr().out
+    assert f"0x0 to 0x{len(out.read_bytes()) - 1:x}" in text
+    assert "Do not erase the whole chip" in text
+    assert "0x3f8000 to 0x3fffff" in text

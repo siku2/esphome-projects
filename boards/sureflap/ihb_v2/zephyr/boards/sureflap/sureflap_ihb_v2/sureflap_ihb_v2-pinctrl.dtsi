@@ -1,4 +1,8 @@
-/* The 144 pin file keeps every pad that the shared RT1020 gpio nodes list. The iHB v2 uses the DAF5B (100 pin) part. */
+/*
+ * The board has the 100 pin MIMXRT1021DAF5B. Zephyr only models the DAF5A,
+ * where the letter is the silicon revision. The 144 pin pinctrl file is used
+ * because the shared RT1020 gpio nodes reference every pad in it.
+ */
 #include <nxp/imxrt/imxrt10xx/pinctrl/mimxrt1021dag5b-pinctrl.dtsi>
 
 &pinctrl {

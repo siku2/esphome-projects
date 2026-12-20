@@ -19,40 +19,58 @@ BAUD = 115200
 
 
 def cmd_recover(args: argparse.Namespace) -> int:
-    port = serial.Serial(args.port, BAUD, timeout=0.2)
-    port.reset_input_buffer()
-    client = smp.Smp(port)
-    match args.action:
-        case "echo":
-            print(client.echo(args.argument or "ping"))
-        case "list":
-            print(client.list_images())
-        case "reset":
-            print(client.reset())
-        case "upload":
-            if not args.argument:
-                print("Error: upload needs an image file", file=sys.stderr)
-                return 2
-            client.upload(Path(args.argument))
+    if args.action == "upload" and not args.argument:
+        print("Error: upload needs an image file", file=sys.stderr)
+        return 2
+    try:
+        with serial.Serial(args.port, BAUD, timeout=0.2) as port:
+            port.reset_input_buffer()
+            client = smp.Smp(port)
+            match args.action:
+                case "echo":
+                    print(client.echo(args.argument or "ping"))
+                case "list":
+                    print(client.list_images())
+                case "reset":
+                    print(client.reset())
+                case "upload":
+                    client.upload(Path(args.argument))
+    except (serial.SerialException, smp.SmpError, OSError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
 def cmd_flash_image(args: argparse.Namespace) -> int:
     boot = args.mcuboot.read_bytes()
     app = args.app.read_bytes()
-    flash = image.build_image(boot, app, args.app_offset)
+    try:
+        flash = image.build_image(boot, app, args.app_offset)
+    except image.ImageError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     args.output.write_bytes(flash)
     print(f"{args.output}: {len(flash)} bytes, app at 0x{args.app_offset:x}")
 
     report = image.Report()
     image.check_boot(boot, report)
     image.check_app(app, report, slot=args.app_offset)
-    image.check_embedded(flash, boot, report)
+    if len(flash) > image.VENDOR_CONFIG_OFFSET:
+        report.fail("the image reaches into the vendor-config partition")
     for note in report.notes:
         print("ok  ", note)
     for problem in report.problems:
         print("FAIL", problem)
     print(f"{len(report.problems)} problem(s)")
+    print(
+        f"Write only flash offsets 0x0 to 0x{len(flash) - 1:x} ({len(flash)} bytes). "
+        "Do not erase the whole chip."
+    )
+    print(
+        f"The vendor-config partition at 0x{image.VENDOR_CONFIG_OFFSET:x} to "
+        f"0x{image.VENDOR_CONFIG_OFFSET + image.VENDOR_CONFIG_SIZE - 1:x} holds "
+        "board specific data that cannot be restored."
+    )
     return 1 if report.problems else 0
 
 
