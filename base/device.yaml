@@ -42,3 +42,16 @@ script:
         id(base_ota).set_auth_password("");
         ESP_LOGI("ota", "Plaintext uploads are open until the device has an API key");
       }
+
+sensor:
+- id: "base_cpu_temperature"
+  name: "${i18n.base[language].cpu_temperature}"
+  entity_category: "DIAGNOSTIC"
+  platform: "internal_temperature"
+  update_interval: "5min"
+  filters:
+  - round: 1
+  # Only send significant changes or every 24h
+  - or:
+    - throttle: "24h"
+    - delta: 5.0

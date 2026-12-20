@@ -19,6 +19,7 @@ let
     "socket-zephyr.patch"
     "time-zephyr.patch"
     "http_request-zephyr.patch"
+    "internal_temperature-zephyr.patch"
     "imxrt-platform.patch"
   ];
   testPython = python.withPackages (ps: [ ps.pytest ]);
