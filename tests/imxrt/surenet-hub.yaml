@@ -1,6 +1,6 @@
 packages:
   project: !include
-    file: ../projects/surenet-hub/hub.yaml
+    file: ../../projects/surenet-hub/hub.yaml
     vars:
       name: "test-surenet-hub"
       friendly_name: "Test SureNet Hub"
@@ -14,4 +14,7 @@ packages:
 
       components_source:
         type: "local"
-        path: "../components"
+        path: "../../components"
+
+imxrt:
+  board_root: ../../boards/sureflap/ihb_v2/zephyr

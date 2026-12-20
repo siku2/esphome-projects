@@ -85,9 +85,14 @@
           root = ../.;
           fileset = lib.fileset.unions [
             ../components/imxrt
+            ../components/surenet_hub
+            ../components/task_util
             ../boards/sureflap/ihb_v2
+            ../base
+            ../projects/surenet-hub
             ../tests/imxrt/mimxrt1020_evk.yaml
             ../tests/imxrt/ihb_v2.yaml
+            ../tests/imxrt/surenet-hub.yaml
           ];
         };
       }
@@ -98,6 +103,7 @@
         cd "$TMPDIR/work/tests/imxrt"
         esphome config mimxrt1020_evk.yaml
         esphome config ihb_v2.yaml
+        esphome config surenet-hub.yaml
         touch "$out"
       '';
 

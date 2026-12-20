@@ -33,4 +33,4 @@ CompileFlags:
 If:
   PathMatch: "components/surenet_hub/.*"
 CompileFlags:
-  CompilationDatabase: "tests/.esphome/build/test-surenet-hub/build"
+  CompilationDatabase: "tests/imxrt/.esphome/build/test-surenet-hub/.pioenvs/test-surenet-hub"
