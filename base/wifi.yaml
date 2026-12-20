@@ -1,0 +1,17 @@
+wifi:
+  fast_connect: true
+
+improv_serial:
+
+sensor:
+- id: "base_wifi_signal"
+  name: "${i18n.base[language].wifi_signal}"
+  entity_category: "DIAGNOSTIC"
+  filters:
+  - round: 1
+  # Only send significant changes or every 24h
+  - or:
+    - throttle: "24h"
+    - delta: 5.0
+  platform: "wifi_signal"
+  update_interval: "5min"

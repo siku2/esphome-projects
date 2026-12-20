@@ -2,6 +2,10 @@ packages:
   app: !include app.yaml
   base: !include
     file: ../../base/device.yaml
+  base_wifi: !include
+    file: ../../base/wifi.yaml
+  base_esp32: !include
+    file: ../../base/esp32.yaml
   m5stack_cores3_lite: !include
     file: ../../boards/m5stack/cores3_lite.yaml
   covers: !include covers.yaml
