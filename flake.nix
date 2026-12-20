@@ -36,9 +36,23 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          inherit (import ./nix/esphome.nix { inherit pkgs; })
+          imxrt = import ./nix/imxrt.nix {
+            inherit pkgs lib;
+            extraZephyrPatches = ihbV2.zephyrPatches;
+          };
+          ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib imxrt; };
+          inherit
+            (import ./nix/esphome.nix {
+              inherit
+                pkgs
+                lib
+                imxrt
+                ihbV2
+                ;
+            })
             sdl2
             esphomeUnwrapped
+            esphomeEnv
             esphome
             clangd
             validateConfigs
@@ -60,11 +74,6 @@
             pythonDev
             nixGL
             ;
-          imxrt = import ./nix/imxrt.nix {
-            inherit pkgs lib esphomeUnwrapped;
-            extraZephyrPatches = ihbV2.zephyrPatches;
-          };
-          ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib imxrt; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
@@ -85,6 +94,7 @@
               treefmt
               pythonDev
               esphomeUnwrapped
+              esphomeEnv
               bean
               cliSrc
               pythonFiles

@@ -43,6 +43,8 @@ in
 {
   zephyrPatches = [ (boardDir + "/patches/flexspi-nor-mx25l3233f.patch") ];
 
+  esphomeEnv.ESPHOME_IHB_V2_MCUBOOT = "${mcuboot}/zephyr.bin";
+
   packages = {
     ihb-v2-mcuboot = mcuboot;
   };
