@@ -1,0 +1,45 @@
+diff -ruN -x __pycache__ a/esphome/components/logger/__init__.py b/esphome/components/logger/__init__.py
+--- a/esphome/components/logger/__init__.py
++++ b/esphome/components/logger/__init__.py
+@@ -457,7 +457,7 @@
+     # Determine task log buffer size. The buffer is a direct member of Logger
+     # (no separate heap allocation).
+     task_log_buffer_size = 0
+-    if CORE.is_esp32 or CORE.is_libretiny or CORE.is_nrf52:
++    if CORE.is_esp32 or CORE.is_libretiny or CORE.using_zephyr:
+         task_log_buffer_size = config[CONF_TASK_LOG_BUFFER_SIZE]
+     elif CORE.is_host:
+         task_log_buffer_size = 64  # Fixed 64 slots for host
+@@ -651,7 +651,7 @@
+     if config.get(CONF_EARLY_MESSAGE):
+         cg.add_define("USE_LOGGER_EARLY_MESSAGE")
+ 
+-    if CORE.is_nrf52:
++    if CORE.using_zephyr:
+         from esphome.components.zephyr import zephyr_add_overlay, zephyr_add_prj_conf
+ 
+         # esphome implement own fatal error handler which save PC/LR before reset
+@@ -659,7 +659,7 @@
+         zephyr_add_prj_conf("THREAD_LOCAL_STORAGE", True)
+         if has_serial_logging:
+             zephyr_add_prj_conf("SERIAL", True)
+-            if config[CONF_HARDWARE_UART] == UART0:
++            if CORE.is_nrf52 and config[CONF_HARDWARE_UART] == UART0:
+                 zephyr_add_overlay("""&uart0 { status = "okay";};""")
+             if config[CONF_HARDWARE_UART] == UART1:
+                 zephyr_add_overlay("""&uart1 { status = "okay";};""")
+diff -ruN -x __pycache__ a/esphome/components/logger/logger_zephyr.cpp b/esphome/components/logger/logger_zephyr.cpp
+--- a/esphome/components/logger/logger_zephyr.cpp
++++ b/esphome/components/logger/logger_zephyr.cpp
+@@ -74,7 +74,11 @@
+     static const struct device *uart_dev = nullptr;
+     switch (this->uart_) {
+       case UART_SELECTION_UART0:  // NOLINT(bugprone-branch-clone)
++#ifdef USE_NRF52
+         uart_dev = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(uart0));
++#else
++        uart_dev = DEVICE_DT_GET_OR_NULL(DT_CHOSEN(zephyr_console));
++#endif
+         break;
+       case UART_SELECTION_UART1:
+         uart_dev = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(uart1));

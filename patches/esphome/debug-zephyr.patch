@@ -1,0 +1,55 @@
+diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr.cpp b/esphome/components/debug/debug_zephyr.cpp
+--- a/esphome/components/debug/debug_zephyr.cpp
++++ b/esphome/components/debug/debug_zephyr.cpp
+@@ -1,5 +1,5 @@
+ #include "debug_component.h"
+-#ifdef USE_ZEPHYR
++#ifdef USE_NRF52
+ #include <cinttypes>
+ #include <climits>
+ #include "esphome/core/alloc_helpers.h"
+diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr_generic.cpp b/esphome/components/debug/debug_zephyr_generic.cpp
+--- a/esphome/components/debug/debug_zephyr_generic.cpp
++++ b/esphome/components/debug/debug_zephyr_generic.cpp
+@@ -0,0 +1,23 @@
++#include "debug_component.h"
++#if defined(USE_ZEPHYR) && !defined(USE_NRF52)
++#include <climits>
++#include "esphome/components/zephyr/reset_reason.h"
++
++namespace esphome::debug {
++
++const char *DebugComponent::get_reset_reason_(std::span<char, RESET_REASON_BUFFER_SIZE> buffer) {
++  return zephyr::get_reset_reason(buffer);
++}
++
++const char *DebugComponent::get_wakeup_cause_(std::span<char, WAKEUP_CAUSE_BUFFER_SIZE> buffer) { return ""; }
++
++uint32_t DebugComponent::get_free_heap_() { return INT_MAX; }
++
++size_t DebugComponent::get_device_info_(std::span<char, DEVICE_INFO_BUFFER_SIZE> buffer, size_t pos) { return pos; }
++
++void DebugComponent::log_partition_info_() {}
++
++void DebugComponent::update_platform_() {}
++
++}  // namespace esphome::debug
++#endif
+diff -ruN -x __pycache__ a/esphome/components/debug/__init__.py b/esphome/components/debug/__init__.py
+--- a/esphome/components/debug/__init__.py
++++ b/esphome/components/debug/__init__.py
+@@ -54,6 +54,7 @@
+ async def to_code(config: ConfigType) -> None:
+     if CORE.using_zephyr:
+         zephyr_add_prj_conf("HWINFO", True)
++    if CORE.is_nrf52:
+         # gdb thread support
+         zephyr_add_prj_conf("DEBUG_THREAD_INFO", True)
+         # RTT sources live in the segger project
+@@ -92,5 +93,6 @@
+             PlatformFramework.LN882X_ARDUINO,
+         },
+         "debug_zephyr.cpp": {PlatformFramework.NRF52_ZEPHYR},
++        "debug_zephyr_generic.cpp": set(),
+     }
+ )

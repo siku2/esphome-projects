@@ -6,6 +6,7 @@
   pythonDev,
   esphomeUnwrapped,
   bean,
+  imxrtZephyrEnv,
   cliSrc,
   pythonFiles,
 }:
@@ -49,6 +50,49 @@
       '';
 
   inherit bean;
+
+  test-imxrt =
+    pkgs.runCommand "check-test-imxrt"
+      {
+        nativeBuildInputs = [
+          pythonDev
+          esphomeUnwrapped
+        ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            (pythonFiles ../components/imxrt)
+            ../patches/esphome/tests
+          ];
+        };
+      }
+      ''
+        cd "$src"
+        HOME=$TMPDIR pytest -q -p no:cacheprovider components/imxrt/tests patches/esphome/tests
+        touch "$out"
+      '';
+
+  validate-imxrt =
+    pkgs.runCommand "check-validate-imxrt"
+      {
+        inherit (imxrtZephyrEnv) ZEPHYR_BASE ZEPHYR_MODULES;
+        nativeBuildInputs = [ esphomeUnwrapped ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../components/imxrt
+            ../tests/imxrt/mimxrt1020_evk.yaml
+          ];
+        };
+      }
+      ''
+        export HOME=$TMPDIR
+        cp -r "$src" "$TMPDIR/work"
+        chmod -R u+w "$TMPDIR/work"
+        cd "$TMPDIR/work/tests/imxrt"
+        esphome config mimxrt1020_evk.yaml
+        touch "$out"
+      '';
 
   test-grill-cook =
     pkgs.runCommand "check-test-grill-cook"

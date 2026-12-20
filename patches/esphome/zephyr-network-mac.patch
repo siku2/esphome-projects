@@ -1,0 +1,33 @@
+diff -ruN -x __pycache__ a/esphome/components/zephyr/core.cpp b/esphome/components/zephyr/core.cpp
+--- a/esphome/components/zephyr/core.cpp
++++ b/esphome/components/zephyr/core.cpp
+@@ -6,6 +6,12 @@
+ #include "esphome/core/helpers.h"
+ #include "esphome/core/defines.h"
+ 
++#if defined(CONFIG_NET_L2_ETHERNET) && !defined(USE_NRF52)
++#include <zephyr/net/ethernet.h>
++#include <zephyr/net/net_if.h>
++#include <cstring>
++#endif
++
+ namespace esphome {
+ 
+ // HAL functions live in hal.cpp.
+@@ -44,6 +50,16 @@
+   mac[4] = NRF_FICR->DEVICEADDR[0] >> 8;
+   mac[5] = NRF_FICR->DEVICEADDR[0];
+ }
++#elif defined(CONFIG_NET_L2_ETHERNET)
++void get_mac_address_raw(uint8_t *mac) {  // NOLINT(readability-non-const-parameter)
++  struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(ETHERNET));
++  struct net_linkaddr *addr = iface != nullptr ? net_if_get_link_addr(iface) : nullptr;
++  if (addr != nullptr && addr->len == MAC_ADDRESS_SIZE) {
++    memcpy(mac, addr->addr, MAC_ADDRESS_SIZE);
++  } else {
++    memset(mac, 0, MAC_ADDRESS_SIZE);
++  }
++}
+ #endif
+ }  // namespace esphome
+ 
