@@ -12,6 +12,7 @@ packages:
   base: !include ../../base/common.yaml
   board: !include ../../boards/sureflap/ihb_v2/ihb_v2.yaml
   core: !include core.yaml
+  update: !include ../../base/update.yaml
 
 external_components:
 - source: "${components_source}"
