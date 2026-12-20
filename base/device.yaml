@@ -1,5 +1,6 @@
 packages:
   common: !include common.yaml
+  update: !include update.yaml
 
 substitutions:
   components_source:
@@ -20,15 +21,6 @@ ota:
 - id: "base_ota"
   platform: "esphome"
   password: ""
-- platform: "http_request"
-
-http_request:
-
-update:
-- id: "base_firmware_update"
-  name: "${i18n.base[language].firmware}"
-  platform: "http_request"
-  source: "https://siku2.io/esphome-projects/${name}/manifest.json"
 
 wifi:
   fast_connect: true
