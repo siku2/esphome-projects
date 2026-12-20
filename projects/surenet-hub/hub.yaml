@@ -57,6 +57,16 @@ time:
 - id: !extend "base_homeassistant_time"
   timezone: !remove
 
+debug:
+  update_interval: "60s"
+
+sensor:
+- platform: "debug"
+  free:
+    name: "${i18n.surenethub[language].free_heap}"
+  block:
+    name: "${i18n.surenethub[language].largest_free_block}"
+
 light:
 - platform: "status_led"
   name: "${i18n.surenethub[language].left_ear_red}"
