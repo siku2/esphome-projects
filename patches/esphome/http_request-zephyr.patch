@@ -775,7 +775,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
      ),
      validate_ssl_verification,
  )
-@@ -186,6 +199,55 @@
+@@ -186,6 +199,52 @@
  FINAL_VALIDATE_SCHEMA = default_watchdog_timeout
  
  
@@ -793,15 +793,13 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +
 +
 +def _zephyr_to_code(config: ConfigType, certificate_count: int) -> None:
-+    """TLS sockets use mbedtls, which allocates from its own heap."""
++    """TLS sockets use mbedtls, which allocates from the libc heap."""
 +    from esphome.components.zephyr import zephyr_add_prj_conf
 +
 +    for option in (
 +        "NET_SOCKETS_SOCKOPT_TLS",
 +        "MBEDTLS_X509_CRT_PARSE_C",
 +        "MBEDTLS_SSL_SERVER_NAME_INDICATION",
-+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
-+        "MBEDTLS_PLATFORM_SNPRINTF_ALT",
 +        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
 +        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
 +        "MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
@@ -813,9 +811,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +        zephyr_add_prj_conf(option, True)
 +    # The AES lookup tables take 8 kB of RAM unless they stay in flash
 +    zephyr_add_prj_conf("MBEDTLS_AES_ROM_TABLES", True)
-+    # One connection needs the 16 kB record buffer, the peer chain and the RSA-4096 verification
-+    zephyr_add_prj_conf("MBEDTLS_ENABLE_HEAP", True)
-+    zephyr_add_prj_conf("MBEDTLS_HEAP_SIZE", 45056)
++    # Without this Zephyr reserves 16 key slots of 2.4 kB in RAM once the mbedtls heap is off
++    zephyr_add_prj_conf("MBEDTLS_PSA_STATIC_KEY_SLOTS", False)
 +    # Servers that ignore the maximum fragment length extension send records of up to 16 kB
 +    zephyr_add_prj_conf("MBEDTLS_SSL_IN_CONTENT_LEN", 16384)
 +    zephyr_add_prj_conf("MBEDTLS_SSL_OUT_CONTENT_LEN", 1024)
@@ -831,7 +828,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
  async def to_code(config: ConfigType) -> None:
      var = cg.new_Pvariable(config[CONF_ID])
      cg.add(var.set_timeout(config[CONF_TIMEOUT]))
-@@ -230,6 +292,18 @@
+@@ -230,6 +289,18 @@
  
          else:
              esp32.allow_insecure_tls()
@@ -850,7 +847,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
      if CORE.is_esp8266:
          cg.add_library("ESP8266HTTPClient", None)
      if CORE.is_rp2 and CORE.using_arduino:
-@@ -430,5 +504,8 @@
+@@ -430,5 +501,8 @@
              PlatformFramework.ESP32_ARDUINO,
              PlatformFramework.ESP32_IDF,
          },

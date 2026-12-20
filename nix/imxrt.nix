@@ -62,6 +62,7 @@ let
     patches = [
       ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
       ../components/imxrt/patches/zephyr/mimxrt10xx-src-sysresetreq.patch
+      ../components/imxrt/patches/zephyr/newlib-fini-stub.patch
     ]
     ++ extraZephyrPatches;
   };
