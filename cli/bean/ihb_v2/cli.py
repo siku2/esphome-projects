@@ -98,7 +98,7 @@ def add_command(
         "flash-image", help="Build and check the first-flash image"
     )
     flash.add_argument("mcuboot", type=Path, help="MCUboot binary (zephyr.bin)")
-    flash.add_argument("app", type=Path, help="Signed app image (firmware.bin)")
+    flash.add_argument("app", type=Path, help="Signed app image (firmware.ota.bin)")
     flash.add_argument("output", type=Path, help="Image to write at flash offset 0")
     flash.add_argument("--app-offset", type=hex_int, default=image.APP_OFFSET)
     flash.set_defaults(run=cmd_flash_image)

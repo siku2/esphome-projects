@@ -34,6 +34,7 @@ from esphome.types import ConfigType
 from . import framework
 from .const import (
     CONF_BOARD_ROOT,
+    CONF_MCUBOOT,
     CONF_MODULES,
     CONF_TOOLCHAIN_PATH,
     CONF_ZEPHYR_BASE,
@@ -77,6 +78,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ZEPHYR_BASE): cv.directory,
             cv.Optional(CONF_MODULES): cv.ensure_list(cv.directory),
             cv.Optional(CONF_TOOLCHAIN_PATH): cv.directory,
+            cv.Optional(CONF_MCUBOOT): cv.file_,
             cv.Optional(CONF_ZEPHYR_OPTIONS, default={}): cv.Schema(
                 {cv.string_strict: cv.Any(cv.boolean, cv.int_, cv.string_strict)}
             ),

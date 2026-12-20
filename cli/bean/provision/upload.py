@@ -23,10 +23,7 @@ def ota_password(key: str) -> str:
 
 
 def default_firmware(device: str) -> Path:
-    build = Path("devices/.esphome/build") / device
-    esp32 = build / "build" / "firmware.ota.bin"
-    imxrt = build / ".pioenvs" / device / "firmware.bin"
-    return imxrt if imxrt.is_file() and not esp32.is_file() else esp32
+    return Path("devices/.esphome/build") / device / "build" / "firmware.ota.bin"
 
 
 async def read_compilation_time(host: str, key: str, timeout: float) -> str:
@@ -116,7 +113,7 @@ def add_command(
     _ = upload.add_argument(
         "--firmware",
         type=Path,
-        help="OTA image. Defaults to the ESP32 or the imxrt image in devices/.esphome/build/<device>",
+        help="OTA image. Defaults to build/firmware.ota.bin in devices/.esphome/build/<device>",
     )
     ha.add_connection_arguments(upload)
     upload.set_defaults(handler=cmd_upload)
