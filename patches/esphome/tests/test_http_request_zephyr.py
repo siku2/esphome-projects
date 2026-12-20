@@ -97,8 +97,8 @@ def test_tls_options_are_added():
     assert options["MBEDTLS_X509_CRT_PARSE_C"] is True
     assert options["MBEDTLS_PLATFORM_SNPRINTF_ALT"] is True
     assert options["MBEDTLS_AES_ROM_TABLES"] is True
-    assert options["MBEDTLS_PSA_STATIC_KEY_SLOTS"] is False
-    assert "MBEDTLS_ENABLE_HEAP" not in options
+    assert options["MBEDTLS_ENABLE_HEAP"] is True
+    assert options["MBEDTLS_HEAP_SIZE"] == 45056
     assert options["MBEDTLS_SSL_IN_CONTENT_LEN"] == 16384
     assert options["NET_SOCKETS_TLS_MAX_CONTEXTS"] == 2
     assert options["TLS_MAX_CREDENTIALS_NUMBER"] == 3

@@ -36,7 +36,7 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.cpp b/esphome/components/http_request/http_request_zephyr.cpp
 --- a/esphome/components/http_request/http_request_zephyr.cpp
 +++ b/esphome/components/http_request/http_request_zephyr.cpp
-@@ -0,0 +1,569 @@
+@@ -0,0 +1,571 @@
 +#include "http_request_zephyr.h"
 +
 +#ifdef USE_ZEPHYR
@@ -47,7 +47,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +#include <cstring>
 +#include <string>
 +
-+#include <mbedtls/platform.h>
++#include <mbedtls/x509_crt.h>
 +#include <zephyr/net/socket.h>
 +#include <zephyr/net/tls_credentials.h>
 +
@@ -143,10 +143,6 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +
 +void HttpRequestZephyr::setup() {
 +  HttpRequestComponent::setup();
-+#ifndef CONFIG_MBEDTLS_ENABLE_HEAP
-+  // The stub allocator of a build without standard functions fails every allocation
-+  mbedtls_platform_set_calloc_free(calloc, free);
-+#endif
 +  if (!this->verify_ssl_)
 +    return;
 +  for (size_t i = 0; i < this->ca_certificates_.size(); i++) {
@@ -159,6 +155,12 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +      return;
 +    }
 +    this->ca_tags_.push_back(tag);
++    mbedtls_x509_crt crt;
++    mbedtls_x509_crt_init(&crt);
++    int parse_err = mbedtls_x509_crt_parse_der_nocopy(&crt, certificate.data, certificate.size);
++    mbedtls_x509_crt_free(&crt);
++    if (parse_err != 0)
++      ESP_LOGE(TAG, "Could not parse CA certificate %u: -0x%x", (unsigned) i, (unsigned) -parse_err);
 +  }
 +}
 +
@@ -773,7 +775,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
      ),
      validate_ssl_verification,
  )
-@@ -186,6 +199,54 @@
+@@ -186,6 +199,55 @@
  FINAL_VALIDATE_SCHEMA = default_watchdog_timeout
  
  
@@ -791,7 +793,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +
 +
 +def _zephyr_to_code(config: ConfigType, certificate_count: int) -> None:
-+    """TLS sockets use mbedtls, which allocates from the libc heap."""
++    """TLS sockets use mbedtls, which allocates from its own heap."""
 +    from esphome.components.zephyr import zephyr_add_prj_conf
 +
 +    for option in (
@@ -811,8 +813,9 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
 +        zephyr_add_prj_conf(option, True)
 +    # The AES lookup tables take 8 kB of RAM unless they stay in flash
 +    zephyr_add_prj_conf("MBEDTLS_AES_ROM_TABLES", True)
-+    # Static key slots are sized for the largest key and cost about 1 kB each
-+    zephyr_add_prj_conf("MBEDTLS_PSA_STATIC_KEY_SLOTS", False)
++    # One connection needs the 16 kB record buffer, the peer chain and the RSA-4096 verification
++    zephyr_add_prj_conf("MBEDTLS_ENABLE_HEAP", True)
++    zephyr_add_prj_conf("MBEDTLS_HEAP_SIZE", 45056)
 +    # Servers that ignore the maximum fragment length extension send records of up to 16 kB
 +    zephyr_add_prj_conf("MBEDTLS_SSL_IN_CONTENT_LEN", 16384)
 +    zephyr_add_prj_conf("MBEDTLS_SSL_OUT_CONTENT_LEN", 1024)
@@ -828,7 +831,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
  async def to_code(config: ConfigType) -> None:
      var = cg.new_Pvariable(config[CONF_ID])
      cg.add(var.set_timeout(config[CONF_TIMEOUT]))
-@@ -230,6 +291,18 @@
+@@ -230,6 +292,18 @@
  
          else:
              esp32.allow_insecure_tls()
@@ -847,7 +850,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/__init__.py b/esphome
      if CORE.is_esp8266:
          cg.add_library("ESP8266HTTPClient", None)
      if CORE.is_rp2 and CORE.using_arduino:
-@@ -430,5 +503,8 @@
+@@ -430,5 +504,8 @@
              PlatformFramework.ESP32_ARDUINO,
              PlatformFramework.ESP32_IDF,
          },
