@@ -60,12 +60,15 @@
             pythonDev
             nixGL
             ;
+          imxrt = import ./nix/imxrt.nix { inherit pkgs lib esphomeUnwrapped; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
           formatter = treefmt.config.build.wrapper;
 
-          packages = { inherit esphome bean; };
+          packages = imxrt.packages // {
+            inherit esphome bean;
+          };
 
           checks = import ./nix/checks.nix {
             inherit
@@ -79,6 +82,7 @@
               cliSrc
               pythonFiles
               ;
+            inherit imxrt;
           };
 
           apps = {
@@ -93,6 +97,8 @@
               meta.description = "Simulate, provision, debug and calibrate the ESPHome projects";
             };
           };
+
+          devShells.zephyr-imxrt = imxrt.zephyrShell;
 
           devShells.default = import ./nix/shell.nix {
             inherit

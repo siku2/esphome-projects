@@ -1,0 +1,15 @@
+Select HAS_MCUX_SRC on MIMXRT1021.
+
+The SoC has the System Reset Controller, but Zephyr does not enable the
+hwinfo driver for it.
+
+--- a/soc/nxp/imxrt/imxrt10xx/Kconfig
++++ b/soc/nxp/imxrt/imxrt10xx/Kconfig
+@@ -31,6 +31,7 @@
+ config SOC_MIMXRT1021
+ 	select CPU_HAS_FPU_DOUBLE_PRECISION
+ 	select CPU_HAS_ARM_MPU
++	select HAS_MCUX_SRC
+ 
+ config SOC_MIMXRT1024
+ 	select CPU_HAS_FPU_DOUBLE_PRECISION
