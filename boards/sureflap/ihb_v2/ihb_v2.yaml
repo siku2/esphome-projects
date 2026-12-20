@@ -1,0 +1,18 @@
+imxrt:
+  board: "sureflap_ihb_v2"
+  variant: "mimxrt1021"
+  board_root: "../boards/sureflap/ihb_v2/zephyr"
+
+output:
+- platform: "zephyr_pwm"
+  id: "left_ear_green"
+  pwm: "left_ear_green"
+- platform: "zephyr_pwm"
+  id: "left_ear_red"
+  pwm: "left_ear_red"
+- platform: "zephyr_pwm"
+  id: "right_ear_green"
+  pwm: "right_ear_green"
+- platform: "zephyr_pwm"
+  id: "right_ear_red"
+  pwm: "right_ear_red"

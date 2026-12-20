@@ -60,15 +60,22 @@
             pythonDev
             nixGL
             ;
-          imxrt = import ./nix/imxrt.nix { inherit pkgs lib esphomeUnwrapped; };
+          imxrt = import ./nix/imxrt.nix {
+            inherit pkgs lib esphomeUnwrapped;
+            extraZephyrPatches = ihbV2.zephyrPatches;
+          };
+          ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib imxrt; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
           formatter = treefmt.config.build.wrapper;
 
-          packages = imxrt.packages // {
-            inherit esphome bean;
-          };
+          packages =
+            imxrt.packages
+            // ihbV2.packages
+            // {
+              inherit esphome bean;
+            };
 
           checks = import ./nix/checks.nix {
             inherit
@@ -82,7 +89,7 @@
               cliSrc
               pythonFiles
               ;
-            inherit imxrt;
+            inherit imxrt ihbV2;
           };
 
           apps = {

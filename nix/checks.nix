@@ -7,6 +7,7 @@
   esphomeUnwrapped,
   bean,
   imxrt,
+  ihbV2,
   cliSrc,
   pythonFiles,
 }:
@@ -52,6 +53,8 @@
 
   inherit bean;
 
+  inherit (ihbV2.packages) ihb-v2-mcuboot;
+
   test-imxrt =
     pkgs.runCommand "check-test-imxrt"
       {
@@ -82,7 +85,9 @@
           root = ../.;
           fileset = lib.fileset.unions [
             ../components/imxrt
+            ../boards/sureflap/ihb_v2
             ../tests/imxrt/mimxrt1020_evk.yaml
+            ../tests/imxrt/ihb_v2.yaml
           ];
         };
       }
@@ -92,6 +97,7 @@
         chmod -R u+w "$TMPDIR/work"
         cd "$TMPDIR/work/tests/imxrt"
         esphome config mimxrt1020_evk.yaml
+        esphome config ihb_v2.yaml
         touch "$out"
       '';
 

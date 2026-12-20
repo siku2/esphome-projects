@@ -1,0 +1,15 @@
+Add the Macronix MX25L3233F JEDEC ID to the FlexSPI NOR driver.
+
+The chip reads like the MX25U6432F, and the driver skips SFDP for it so the
+LUT stays the same as the one the boot ROM set up for XIP.
+
+--- a/drivers/flash/flash_mcux_flexspi_nor.c
++++ b/drivers/flash/flash_mcux_flexspi_nor.c
+@@ -1765,6 +1765,7 @@
+ 		return flash_flexspi_nor_quad_enable(data, flexspi_lut,
+ 						JESD216_DW15_QER_VAL_S2B1v6);
+ 
++	case 0x1620C2: /* MX25L3233F - Macronix 32Mbit (4MB) QSPI NOR, same read as below */
+ 	case 0x3725C2:
+ 		/* MX25U6432F - Macronix 64Mbit (8MB) QSPI NOR */
+ 		/* Note: This chip is not used by official NXP boards in Zephyr,

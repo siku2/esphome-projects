@@ -2,6 +2,7 @@
   pkgs,
   lib,
   esphomeUnwrapped,
+  extraZephyrPatches ? [ ],
 }:
 let
   python = pkgs.python3;
@@ -64,7 +65,8 @@ let
     patches = [
       ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
       ../components/imxrt/patches/zephyr/mimxrt10xx-src-sysresetreq.patch
-    ];
+    ]
+    ++ extraZephyrPatches;
   };
   mcubootSrc = pkgs.fetchFromGitHub {
     owner = "mcu-tools";
@@ -149,6 +151,7 @@ in
     testPython
     zephyrEnv
     zephyrTools
+    mcubootSrc
     ;
   packages = {
     esphome-imxrt = esphomeImxrt;
