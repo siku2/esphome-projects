@@ -46,10 +46,11 @@ diff -ruN -x __pycache__ a/esphome/components/debug/__init__.py b/esphome/compon
          # gdb thread support
          zephyr_add_prj_conf("DEBUG_THREAD_INFO", True)
          # RTT sources live in the segger project
-@@ -92,5 +93,6 @@
+@@ -92,5 +93,7 @@
              PlatformFramework.LN882X_ARDUINO,
          },
          "debug_zephyr.cpp": {PlatformFramework.NRF52_ZEPHYR},
++        # Excluded for every PlatformFramework. imxrt has none, so it keeps the file
 +        "debug_zephyr_generic.cpp": set(),
      }
  )

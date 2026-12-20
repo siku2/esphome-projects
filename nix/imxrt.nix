@@ -1,11 +1,30 @@
 {
   pkgs,
   lib,
-  esphome,
+  esphomeUnwrapped,
   extraZephyrPatches ? [ ],
 }:
 let
   python = pkgs.python3;
+  # Generic Zephyr support and the platform registration, see patches/esphome
+  esphome = esphomeUnwrapped.overridePythonAttrs (old: {
+    patches = (old.patches or [ ]) ++ [
+      ../patches/esphome/zephyr-network-mac.patch
+      ../patches/esphome/zephyr-reset-reason.patch
+      ../patches/esphome/logger-zephyr.patch
+      ../patches/esphome/debug-zephyr.patch
+      ../patches/esphome/ethernet-zephyr.patch
+      ../patches/esphome/ota-zephyr.patch
+      ../patches/esphome/mdns-zephyr.patch
+      ../patches/esphome/zephyr_pwm-devicetree.patch
+      ../patches/esphome/zephyr-kconfig-name.patch
+      ../patches/esphome/socket-zephyr.patch
+      ../patches/esphome/time-zephyr.patch
+      ../patches/esphome/imxrt-platform.patch
+    ];
+  });
+  # esphome is an application, so the checks add it as a build input next to this
+  testPython = python.withPackages (ps: [ ps.pytest ]);
   fetchZephyr =
     repo: rev: hash:
     pkgs.fetchFromGitHub {
@@ -128,6 +147,8 @@ let
 in
 {
   inherit
+    esphome
+    testPython
     zephyrEnv
     zephyrTools
     mcubootSrc

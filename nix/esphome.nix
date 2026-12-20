@@ -7,19 +7,7 @@ let
         --replace-fail "in /SDL2 " 'in ''${includedir}/SDL2 '
     '';
   });
-  esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      ../patches/esphome/zephyr-network-mac.patch
-      ../patches/esphome/zephyr-reset-reason.patch
-      ../patches/esphome/logger-zephyr.patch
-      ../patches/esphome/debug-zephyr.patch
-      ../patches/esphome/ethernet-zephyr.patch
-      ../patches/esphome/ota-zephyr.patch
-      ../patches/esphome/mdns-zephyr.patch
-      ../patches/esphome/zephyr_pwm-devicetree.patch
-      ../patches/esphome/imxrt-platform.patch
-    ];
-  });
+  esphomeUnwrapped = pkgs.esphome;
   # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.
   esphome =
     if pkgs.stdenv.hostPlatform.isLinux then

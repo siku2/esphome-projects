@@ -61,7 +61,7 @@
             nixGL
             ;
           imxrt = import ./nix/imxrt.nix {
-            inherit pkgs lib esphome;
+            inherit pkgs lib esphomeUnwrapped;
             extraZephyrPatches = ihbV2.zephyrPatches;
           };
           ihbV2 = import ./nix/ihb-v2.nix { inherit pkgs lib imxrt; };
@@ -89,7 +89,7 @@
               cliSrc
               pythonFiles
               ;
-            imxrtZephyrEnv = imxrt.zephyrEnv;
+            inherit imxrt;
           };
 
           apps = {
@@ -119,7 +119,6 @@
               pythonDev
               bean
               ;
-            esphomeImxrt = imxrt.packages.esphome-imxrt;
           };
         }
       );

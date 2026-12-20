@@ -35,11 +35,6 @@ def test_board_roots_from_config(framework, tmp_path):
     ]
 
 
-def test_board_roots_ignore_environment(framework, monkeypatch, tmp_path):
-    monkeypatch.setenv("ESPHOME_IMXRT_BOARD_ROOT", str(tmp_path))
-    assert framework.board_roots({}) == []
-
-
 def test_modules_from_env(framework, monkeypatch):
     monkeypatch.setenv("ZEPHYR_MODULES", "/a;/b")
     assert framework.zephyr_modules({}) == ["/a", "/b"]
@@ -276,7 +271,6 @@ file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../sr
 
 target_sources(app PRIVATE ${APP_SOURCES})
 target_include_directories(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")
-target_include_directories(app PRIVATE "/compat")
 
 target_compile_options(app PRIVATE
   "-DUSE_IMXRT"
@@ -304,7 +298,6 @@ def test_generate_cmake_lists(framework):
     with (
         patch.object(framework, "lex_cmake_build_flags", return_value=flags),
         patch.object(framework, "write_file_if_changed", side_effect=write),
-        patch.object(framework, "COMPAT_DIR", Path("/compat")),
         patch.object(CORE, "name", "board"),
         patch.object(type(CORE), "platformio_libraries", {}, create=True),
         patch.object(
@@ -317,16 +310,3 @@ def test_generate_cmake_lists(framework):
     ):
         assert framework._generate_cmake_lists()
     assert written == {Path("/b/zephyr/CMakeLists.txt"): CMAKE_LISTS}
-
-
-def test_renamed_options(imxrt):
-    prj_conf = {
-        "CONFIG_NET_SOCKETS_POLL_MAX": (8, True),
-        "CONFIG_POSIX_CLOCK": (True, True),
-        "CONFIG_CPP": (True, True),
-    }
-    assert imxrt.rename_options(prj_conf) == {
-        "CONFIG_ZVFS_POLL_MAX": (8, True),
-        "CONFIG_POSIX_TIMERS": (True, True),
-        "CONFIG_CPP": (True, True),
-    }
