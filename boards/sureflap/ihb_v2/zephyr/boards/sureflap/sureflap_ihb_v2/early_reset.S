@@ -9,8 +9,8 @@ GDATA(_vector_start)
  * The ROM or MCUboot enters here with its own vector table active. Mask
  * interrupts, switch to our table and clear the NVIC, SysTick and pending
  * system exceptions. Ungate all clocks.
- * If WDOG1 was enabled before us (the enable bit cannot be
- * cleared), set the longest timeout and feed it once. Uses no stack.
+ * If WDOG1 was enabled before us, set the longest timeout and feed it once.
+ * The enable bit cannot be cleared. Uses no stack.
  */
 	.section .text.soc_early_reset_hook, "ax"
 	.thumb_func

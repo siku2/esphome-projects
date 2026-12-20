@@ -15,6 +15,9 @@ IVT_HEADER = 0x412000D1
 BOOT_PART_SIZE = 0x20000
 APP_OFFSET = 0x20000
 SLOT_SIZE = 0x1E8000
+# The vendor_config_partition in sureflap_ihb_v2.dts
+VENDOR_CONFIG_OFFSET = 0x3F8000
+VENDOR_CONFIG_SIZE = 0x8000
 
 
 class ImageError(Exception):
@@ -134,11 +137,3 @@ def check_app(
         report.fail("app SP outside RAM")
     if not reset & 1 or not base <= reset < FLASH + slot + slot_size:
         report.fail("app reset vector outside the slot")
-
-
-def check_embedded(flash: bytes, boot: bytes, report: Report) -> None:
-    count = flash.count(boot)
-    if count != 1:
-        report.fail(f"the flash image contains MCUboot {count} times")
-    else:
-        report.ok("the flash image contains MCUboot once")

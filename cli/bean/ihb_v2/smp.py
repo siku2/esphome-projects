@@ -4,15 +4,17 @@ MCUboot recovery does not answer SMP version 2 requests, which smpmgr sends.
 """
 
 import base64
+import binascii
 import hashlib
 import struct
 import time
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import cbor2
 
 LINE = 127
+HEADER = 8
 CHUNK = 512
 FIRST_PREFIX = b"\x06\x09"
 NEXT_PREFIX = b"\x04\x14"
@@ -67,15 +69,30 @@ def encode_lines(packet: bytes) -> list[bytes]:
     return lines
 
 
-def decode_frame(data: bytes) -> Any | None:
-    """Return the CBOR body once data holds a complete frame, otherwise None."""
-    raw = base64.b64decode(data + b"=" * (-len(data) % 4))
-    if len(raw) < 2 or len(raw) < struct.unpack(">H", raw[:2])[0] + 2:
+def decode_frame(data: bytes) -> tuple[int, dict[str, Any]] | None:
+    """Return the sequence number and CBOR body once data holds a full frame."""
+    try:
+        raw = base64.b64decode(data + b"=" * (-len(data) % 4), validate=True)
+    except binascii.Error as error:
+        raise SmpError(f"The response is not valid base64: {error}") from error
+    if len(raw) < 2:
         return None
-    packet = raw[2:-2]
-    if crc16(packet) != struct.unpack(">H", raw[-2:])[0]:
+    total = struct.unpack(">H", raw[:2])[0] + 2
+    if len(raw) < total:
+        return None
+    packet = raw[2 : total - 2]
+    if len(packet) < HEADER:
+        raise SmpError("The response is shorter than an SMP header")
+    if crc16(packet) != struct.unpack(">H", raw[total - 2 : total])[0]:
         raise SmpError("Bad CRC in the response")
-    return cbor2.loads(packet[8:])
+    seq = packet[6]
+    try:
+        body = cbor2.loads(packet[HEADER:])
+    except (cbor2.CBORDecodeError, ValueError) as error:
+        raise SmpError(f"The response body is not valid CBOR: {error}") from error
+    if not isinstance(body, dict):
+        raise SmpError("The response body is not a map")
+    return seq, cast(dict[str, Any], body)
 
 
 class Smp:
@@ -86,12 +103,17 @@ class Smp:
     def request(
         self, op: int, group: int, cmd: int, body: Any, timeout: float = 5.0
     ) -> dict[str, Any]:
-        for line in encode_lines(encode_packet(op, group, self.seq, cmd, body)):
+        seq = self.seq
+        self.seq = (seq + 1) & 0xFF
+        for line in encode_lines(encode_packet(op, group, seq, cmd, body)):
             self.port.write(line)
-        self.seq = (self.seq + 1) & 0xFF
-        return self._response(timeout)
+        rsp = self._response(seq, timeout)
+        rc = rsp.get("rc", 0)
+        if rc != 0:
+            raise SmpError(f"The bootloader returned error {rc}: {rsp}")
+        return rsp
 
-    def _response(self, timeout: float) -> dict[str, Any]:
+    def _response(self, seq: int, timeout: float) -> dict[str, Any]:
         end = time.monotonic() + timeout
         data = b""
         buf = b""
@@ -99,13 +121,20 @@ class Smp:
             buf += self.port.read(512)
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
-                start = max(line.rfind(FIRST_PREFIX), line.rfind(NEXT_PREFIX))
-                if start < 0:
+                line = line.rstrip(b"\r")
+                if line.startswith(FIRST_PREFIX):
+                    data = line[2:]
+                elif line.startswith(NEXT_PREFIX) and data:
+                    data += line[2:]
+                else:
                     continue
-                data += line[start + 2 :]
-                body = decode_frame(data)
-                if body is not None:
-                    return dict(body)
+                frame = decode_frame(data)
+                if frame is not None:
+                    if frame[0] != seq:
+                        raise SmpError(
+                            f"The response has sequence number {frame[0]}, expected {seq}"
+                        )
+                    return frame[1]
         raise SmpError("No response from the bootloader")
 
     def echo(self, text: str) -> dict[str, Any]:
@@ -128,8 +157,11 @@ class Smp:
             rsp = self.request(
                 OP_WRITE, GROUP_IMAGE, CMD_IMAGE_UPLOAD, body, timeout=20.0
             )
-            if rsp.get("rc", 0) != 0:
-                raise SmpError(f"Upload failed at {off}: {rsp}")
-            off = rsp["off"]
+            new_off = rsp.get("off")
+            if not isinstance(new_off, int):
+                raise SmpError(f"The upload response at {off} has no offset: {rsp}")
+            if new_off <= off:
+                raise SmpError(f"The upload did not advance past {off}")
+            off = new_off
             print(f"\r{off}/{len(image)}", end="", flush=True)
         print()

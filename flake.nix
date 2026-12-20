@@ -89,7 +89,7 @@
               cliSrc
               pythonFiles
               ;
-            inherit imxrt;
+            inherit imxrt ihbV2;
           };
 
           apps = {

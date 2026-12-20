@@ -8,9 +8,10 @@ external_components:
     path: ../../components
   components: [imxrt]
 
+packages:
+  board: !include ../../boards/sureflap/ihb_v2/ihb_v2.yaml
+
 imxrt:
-  board: sureflap_ihb_v2
-  variant: mimxrt1021
   board_root: ../../boards/sureflap/ihb_v2/zephyr
 
 logger:
