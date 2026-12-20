@@ -6,7 +6,7 @@
   pythonDev,
   esphomeUnwrapped,
   bean,
-  imxrtZephyrEnv,
+  imxrt,
   cliSrc,
   pythonFiles,
 }:
@@ -26,6 +26,7 @@
             (pythonFiles ../components)
             (pythonFiles ../projects)
             (pythonFiles ../cli)
+            (pythonFiles ../patches/esphome/tests)
           ];
         };
       }
@@ -55,8 +56,8 @@
     pkgs.runCommand "check-test-imxrt"
       {
         nativeBuildInputs = [
-          pythonDev
-          esphomeUnwrapped
+          imxrt.testPython
+          imxrt.esphome
         ];
         src = lib.fileset.toSource {
           root = ../.;
@@ -75,8 +76,8 @@
   validate-imxrt =
     pkgs.runCommand "check-validate-imxrt"
       {
-        inherit (imxrtZephyrEnv) ZEPHYR_BASE ZEPHYR_MODULES;
-        nativeBuildInputs = [ esphomeUnwrapped ];
+        inherit (imxrt.zephyrEnv) ZEPHYR_BASE ZEPHYR_MODULES;
+        nativeBuildInputs = [ imxrt.esphome ];
         src = lib.fileset.toSource {
           root = ../.;
           fileset = lib.fileset.unions [

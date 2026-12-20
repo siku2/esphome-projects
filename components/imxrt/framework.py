@@ -36,9 +36,6 @@ from .devicetree import slot_layout
 _LOGGER = logging.getLogger(__name__)
 
 
-COMPAT_DIR = Path(__file__).parent / "compat"
-
-
 def _as_list(value: str | Path | list[str] | list[Path] | None) -> list[str]:
     if value is None:
         return []
@@ -150,7 +147,6 @@ def _generate_cmake_lists() -> bool:
         "",
         "target_sources(app PRIVATE ${APP_SOURCES})",
         'target_include_directories(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")',
-        f'target_include_directories(app PRIVATE "{COMPAT_DIR.as_posix()}")',
     ]
     if defines:
         lines += [

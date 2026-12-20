@@ -60,7 +60,7 @@
             pythonDev
             nixGL
             ;
-          imxrt = import ./nix/imxrt.nix { inherit pkgs lib esphome; };
+          imxrt = import ./nix/imxrt.nix { inherit pkgs lib esphomeUnwrapped; };
           treefmt = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
         in
         {
@@ -82,7 +82,7 @@
               cliSrc
               pythonFiles
               ;
-            imxrtZephyrEnv = imxrt.zephyrEnv;
+            inherit imxrt;
           };
 
           apps = {
@@ -112,7 +112,6 @@
               pythonDev
               bean
               ;
-            esphomeImxrt = imxrt.packages.esphome-imxrt;
           };
         }
       );

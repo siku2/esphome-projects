@@ -1,0 +1,19 @@
+diff -ruN -x __pycache__ a/esphome/components/zephyr/__init__.py b/esphome/components/zephyr/__init__.py
+--- a/esphome/components/zephyr/__init__.py
++++ b/esphome/components/zephyr/__init__.py
+@@ -137,6 +137,15 @@
+         prj_conf[name] = (value, required)
+ 
+ 
++def zephyr_kconfig_name(legacy: str, current: str) -> str:
++    """Pick the Kconfig name that the Zephyr in use understands.
++
++    nRF52 builds the older Zephyr of the nRF Connect SDK and keeps the legacy
++    names. Every other platform builds a current Zephyr.
++    """
++    return legacy if CORE.is_nrf52 else current
++
++
+ def zephyr_add_prj_conf_min(name: str, value: int, image: str = "") -> None:
+     """Require a numeric zephyr prj conf value of at least ``value``.
+ 

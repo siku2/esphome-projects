@@ -26,6 +26,9 @@ api:
 socket:
   implementation: bsd_sockets
 
+time:
+- platform: homeassistant
+
 ota:
 - platform: esphome
 

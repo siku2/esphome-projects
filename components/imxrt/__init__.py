@@ -1,5 +1,3 @@
-from typing import Any
-
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
@@ -158,22 +156,9 @@ async def to_code(config: ConfigType) -> None:
         cg.add_define("USE_OTA_ROLLBACK")
 
 
-# Options that other components set for older Zephyr releases
-RENAMED_OPTIONS = {
-    # Set by the socket component
-    "CONFIG_NET_SOCKETS_POLL_MAX": "CONFIG_ZVFS_POLL_MAX",
-    # Set by the time component
-    "CONFIG_POSIX_CLOCK": "CONFIG_POSIX_TIMERS",
-}
-
-
-def rename_options(prj_conf: dict[str, Any]) -> dict[str, Any]:
-    return {RENAMED_OPTIONS.get(name, name): value for name, value in prj_conf.items()}
-
-
 def copy_files() -> None:
     prj_conf = zephyr_data()[KEY_PRJ_CONF]
-    prj_conf[""] = rename_options(prj_conf.get("", {}))
+    prj_conf.setdefault("", {})
     for name, value in CORE.config[DOMAIN][CONF_ZEPHYR_OPTIONS].items():
         prj_conf[""][f"CONFIG_{name.removeprefix('CONFIG_')}"] = (value, True)
     zephyr_copy_files()
