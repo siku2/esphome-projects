@@ -26,7 +26,6 @@ from .const import (
     CONF_MODULES,
     CONF_TOOLCHAIN_PATH,
     CONF_ZEPHYR_BASE,
-    ENV_BOARD_ROOT,
     ENV_BUILD_PYTHONPATH,
     ENV_MODULES,
     ENV_TOOLCHAIN_PATH,
@@ -56,20 +55,18 @@ def zephyr_base(config: ConfigType) -> Path:
         raise EsphomeError(
             f"No Zephyr tree. Set {ENV_ZEPHYR_BASE} or '{CONF_ZEPHYR_BASE}' in the imxrt block."
         )
-    return Path(base)
+    # CMake stores the normalized absolute path, so compare and export that
+    return Path(os.path.abspath(base))
 
 
 def zephyr_modules(config: ConfigType) -> list[str]:
     if CONF_MODULES in config:
         return [str(Path(m).resolve()) for m in config[CONF_MODULES]]
-    return [m for m in os.environ.get(ENV_MODULES, "").split(";") if m]
+    return [os.path.abspath(m) for m in os.environ.get(ENV_MODULES, "").split(";") if m]
 
 
 def board_roots(config: ConfigType) -> list[str]:
-    roots = _as_list(config.get(CONF_BOARD_ROOT))
-    if not roots:
-        roots = [r for r in os.environ.get(ENV_BOARD_ROOT, "").split(os.pathsep) if r]
-    return [str(Path(r).resolve()) for r in roots]
+    return [str(Path(r).resolve()) for r in _as_list(config.get(CONF_BOARD_ROOT))]
 
 
 def zephyr_version(config: ConfigType, default: cv.Version) -> cv.Version:
@@ -195,9 +192,17 @@ def firmware_image_path() -> Path:
 
 
 def max_image_size(devicetree: Path) -> int:
-    """Swap using offset keeps the image one sector in and gives the trailer one sector."""
-    slot_size, sector_size = slot_layout(devicetree)
-    return slot_size - 2 * sector_size
+    """The largest image MCUboot swap using offset accepts.
+
+    The trailer takes one sector in each slot. The secondary slot also needs one
+    padding sector for the offset. OTA writes the secondary slot, so the smaller
+    of the two limits applies.
+    """
+    layout = slot_layout(devicetree)
+    return min(
+        layout.slot0_size - layout.erase_size,
+        layout.slot1_size - 2 * layout.erase_size,
+    )
 
 
 def check_image_size(image: Path, devicetree: Path) -> None:

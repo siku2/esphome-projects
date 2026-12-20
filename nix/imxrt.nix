@@ -2,6 +2,7 @@
   pkgs,
   lib,
   esphome,
+  extraZephyrPatches ? [ ],
 }:
 let
   python = pkgs.python3;
@@ -43,10 +44,10 @@ let
       fetchZephyr "zephyr" "d6e5dc6ae358a6bbe05d040e0428e4161f09d006"
         "sha256-yUulf01nuayfpZPMPCtWzM/BTEGwoFU9muCu/M1P6Hc=";
     patches = [
-      ../components/imxrt/patches/zephyr/flexspi-nor-mx25l3233f.patch
       ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
       ../components/imxrt/patches/zephyr/mimxrt10xx-src-sysresetreq.patch
-    ];
+    ]
+    ++ extraZephyrPatches;
   };
   mcubootSrc = pkgs.fetchFromGitHub {
     owner = "mcu-tools";

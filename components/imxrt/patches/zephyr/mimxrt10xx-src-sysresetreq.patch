@@ -1,5 +1,10 @@
---- a/drivers/hwinfo/hwinfo_nxp_src.c	2026-12-20 00:02:51.221055860 +0100
-+++ b/drivers/hwinfo/hwinfo_nxp_src.c	2026-12-20 00:02:51.255260049 +0100
+Report SYSRESETREQ resets as software resets in the NXP SRC hwinfo driver.
+
+The SRC sets the JTAG system reset flag for any SYSRESETREQ, so a reboot
+requested by the application was reported as a debugger reset.
+
+--- a/drivers/hwinfo/hwinfo_nxp_src.c
++++ b/drivers/hwinfo/hwinfo_nxp_src.c
 @@ -65,11 +65,13 @@
  	if (reason & kSRC_JTAGGeneratedResetFlag) {
  		flags |= RESET_DEBUG;

@@ -41,6 +41,8 @@ let
   );
 in
 {
+  zephyrPatches = [ (boardDir + "/patches/flexspi-nor-mx25l3233f.patch") ];
+
   packages = {
     ihb-v2-mcuboot = mcuboot;
   };
