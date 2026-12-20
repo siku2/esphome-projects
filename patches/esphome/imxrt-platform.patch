@@ -109,3 +109,25 @@ diff -ruN -x __pycache__ a/esphome/espota2.py b/esphome/espota2.py
  }
  
  OTA_TYPE_UPDATE_APP = 0x00
+--- a/esphome/components/mdns/mdns_component.cpp
++++ b/esphome/components/mdns/mdns_component.cpp
+@@ -158,7 +158,8 @@
+     if (!friendly_name_empty) {
+       txt_count++;  // friendly_name
+     }
+-#if defined(USE_ESP8266) || defined(USE_ESP32) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_NRF52)
++#if defined(USE_ESP8266) || defined(USE_ESP32) || defined(USE_RP2) || defined(USE_LIBRETINY) || defined(USE_NRF52) || \
++    defined(USE_IMXRT)
+     txt_count++;  // platform
+ #endif
+ #if defined(USE_WIFI) || defined(USE_ETHERNET) || defined(USE_OPENTHREAD)
+@@ -211,6 +212,9 @@
+ #elif defined(USE_NRF52)
+     MDNS_STATIC_CONST_CHAR(PLATFORM_NRF52, "nRF52");
+     txt_records.push_back({MDNS_STR(TXT_PLATFORM), MDNS_STR(PLATFORM_NRF52)});
++#elif defined(USE_IMXRT)
++    MDNS_STATIC_CONST_CHAR(PLATFORM_IMXRT, "IMXRT");
++    txt_records.push_back({MDNS_STR(TXT_PLATFORM), MDNS_STR(PLATFORM_IMXRT)});
+ #endif
+ 
+     txt_records.push_back({MDNS_STR(TXT_BOARD), MDNS_STR(VALUE_BOARD)});

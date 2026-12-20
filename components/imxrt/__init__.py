@@ -125,6 +125,8 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("NEWLIB_LIBC", True)
     zephyr_add_prj_conf("NEWLIB_LIBC_FLOAT_PRINTF", True)
     zephyr_add_prj_conf("REBOOT", True)
+    # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
+    zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)
     zephyr_add_prj_conf("WATCHDOG", True)
     # ESPHome feeds the watchdog behind the watchdog0 alias
     zephyr_add_overlay(
@@ -137,6 +139,7 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("MCUBOOT_GENERATE_UNSIGNED_IMAGE", True)
     zephyr_add_prj_conf("MCUBOOT_IMG_MANAGER", True)
     zephyr_add_prj_conf("IMG_MANAGER", True)
+    zephyr_add_prj_conf("STREAM_FLASH", True)
     zephyr_add_prj_conf("SYS_CLOCK_TICKS_PER_SEC", 1000)
     zephyr_add_prj_conf("MCUBOOT_IMGTOOL_SIGN_VERSION", framework.image_version())
     zephyr_add_prj_conf("HEAP_MEM_POOL_SIZE", 16384, required=False)

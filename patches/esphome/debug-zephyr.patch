@@ -15,7 +15,7 @@ diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr_generic.cpp b/e
 +#include "debug_component.h"
 +#if defined(USE_ZEPHYR) && !defined(USE_NRF52)
 +#include <climits>
-+#include <esphome/components/zephyr/reset_reason.h>
++#include "esphome/components/zephyr/reset_reason.h"
 +
 +namespace esphome::debug {
 +

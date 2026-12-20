@@ -1,7 +1,7 @@
 diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/components/esphome/ota/__init__.py
 --- a/esphome/components/esphome/ota/__init__.py
 +++ b/esphome/components/esphome/ota/__init__.py
-@@ -362,6 +362,26 @@
+@@ -362,6 +362,21 @@
      cg.add_define("USE_OTA_DEFLATE")
  
  
@@ -13,22 +13,17 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 +        "FLASH",
 +        "FLASH_MAP",
 +        "STREAM_FLASH",
++        "IMG_MANAGER",
++        "MCUBOOT_IMG_MANAGER",
 +        "IMG_ERASE_PROGRESSIVELY",
-+        "PSA_CRYPTO",
-+        "MBEDTLS",
-+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
-+        "PSA_WANT_ALG_MD5",
-+        "PSA_WANT_ALG_SHA_256",
 +    ):
 +        zephyr_add_prj_conf(option, True)
-+    # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
-+    zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)
 +
 +
  @coroutine_with_priority(CoroPriority.OTA_UPDATES)
  async def to_code(config: ConfigType) -> None:
      var = cg.new_Pvariable(config[CONF_ID])
-@@ -387,6 +407,9 @@
+@@ -387,6 +402,9 @@
      if not (CORE.is_esp8266 or CORE.is_rp2):
          enable_deflate()
  
@@ -38,6 +33,35 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
      # One key per device: an api encryption block supplies it (static or
      # runtime) and offers; the ota block only adds the requirement
      api_conf = CORE.config.get(CONF_API) or {}
+diff -ruN -x __pycache__ a/esphome/components/md5/__init__.py b/esphome/components/md5/__init__.py
+--- a/esphome/components/md5/__init__.py
++++ b/esphome/components/md5/__init__.py
+@@ -7,9 +7,25 @@
+ DOMAIN = "md5"
+ 
+ 
++def _zephyr_to_code() -> None:
++    """The MD5 code uses PSA crypto, which needs mbedtls."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "PSA_CRYPTO",
++        "MBEDTLS",
++        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
++        "PSA_WANT_ALG_MD5",
++    ):
++        zephyr_add_prj_conf(option, True)
++
++
+ async def to_code(config: ConfigType) -> None:
+     cg.add_define("USE_MD5")
+ 
++    if CORE.using_zephyr:
++        _zephyr_to_code()
++
+     # Add OpenSSL library for host platform
+     if CORE.is_host:
+         if IS_MACOS:
 diff -ruN -x __pycache__ a/esphome/components/md5/md5.cpp b/esphome/components/md5/md5.cpp
 --- a/esphome/components/md5/md5.cpp
 +++ b/esphome/components/md5/md5.cpp
@@ -141,7 +165,7 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_factory.h b/esphom
 diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/esphome/components/ota/ota_backend_zephyr.cpp
 --- a/esphome/components/ota/ota_backend_zephyr.cpp
 +++ b/esphome/components/ota/ota_backend_zephyr.cpp
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,112 @@
 +#ifdef USE_ZEPHYR
 +#include "ota_backend_zephyr.h"
 +
@@ -150,6 +174,8 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +
 +#include <zephyr/dfu/mcuboot.h>
 +#include <zephyr/storage/flash_map.h>
++
++#include <algorithm>
 +
 +namespace esphome::ota {
 +
@@ -161,11 +187,11 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +std::unique_ptr<ZephyrOTABackend> make_ota_backend() { return make_unique<ZephyrOTABackend>(); }
 +
 +OTAResponseTypes ZephyrOTABackend::begin(size_t image_size, OTAType ota_type) {
-+  if (!this->lock_.try_acquire())
-+    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
 +  if (ota_type != OTA_TYPE_UPDATE_APP) {
 +    return OTA_RESPONSE_ERROR_UNSUPPORTED_OTA_TYPE;
 +  }
++  if (!this->lock_.try_acquire())
++    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
 +  // After a test boot the secondary slot holds the image to revert to
 +  if (!boot_is_img_confirmed()) {
 +    ESP_LOGE(TAG, "The running image is not confirmed yet");
@@ -195,8 +221,12 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +}
 +
 +OTAResponseTypes ZephyrOTABackend::write(uint8_t *data, size_t len) {
-+  if (this->written_ == 0 && len >= sizeof(IMAGE_MAGIC) && memcmp(data, IMAGE_MAGIC, sizeof(IMAGE_MAGIC)) != 0) {
-+    return OTA_RESPONSE_ERROR_MAGIC;
++  // The first chunk may be shorter than the magic
++  if (this->written_ < sizeof(IMAGE_MAGIC)) {
++    const size_t n = std::min(len, sizeof(IMAGE_MAGIC) - this->written_);
++    if (memcmp(data, IMAGE_MAGIC + this->written_, n) != 0) {
++      return OTA_RESPONSE_ERROR_MAGIC;
++    }
 +  }
 +  arch_feed_wdt();
 +  int err = flash_img_buffered_write(&this->ctx_, data, len, false);
@@ -230,6 +260,8 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +    ESP_LOGE(TAG, "boot_request_upgrade failed (err=%d)", err);
 +    return OTA_RESPONSE_ERROR_UPDATE_END;
 +  }
++  flash_area_close(this->ctx_.flash_area);
++  this->ctx_.flash_area = nullptr;
 +  this->lock_.hold_until_reboot();
 +  return OTA_RESPONSE_OK;
 +}
@@ -286,6 +318,35 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.h b/esphome
 +
 +}  // namespace esphome::ota
 +#endif  // USE_ZEPHYR
+diff -ruN -x __pycache__ a/esphome/components/sha256/__init__.py b/esphome/components/sha256/__init__.py
+--- a/esphome/components/sha256/__init__.py
++++ b/esphome/components/sha256/__init__.py
+@@ -12,9 +12,25 @@
+ CONFIG_SCHEMA = cv.Schema({})
+ 
+ 
++def _zephyr_to_code() -> None:
++    """The SHA-256 code uses PSA crypto, which needs mbedtls."""
++    from esphome.components.zephyr import zephyr_add_prj_conf
++
++    for option in (
++        "PSA_CRYPTO",
++        "MBEDTLS",
++        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
++        "PSA_WANT_ALG_SHA_256",
++    ):
++        zephyr_add_prj_conf(option, True)
++
++
+ async def to_code(config: ConfigType) -> None:
+     cg.add_define("USE_SHA256")
+ 
++    if CORE.using_zephyr:
++        _zephyr_to_code()
++
+     # Add OpenSSL library for host platform
+     if not CORE.is_host:
+         return
 diff -ruN -x __pycache__ a/esphome/components/sha256/sha256.cpp b/esphome/components/sha256/sha256.cpp
 --- a/esphome/components/sha256/sha256.cpp
 +++ b/esphome/components/sha256/sha256.cpp

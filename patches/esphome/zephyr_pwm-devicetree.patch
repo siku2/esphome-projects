@@ -26,12 +26,10 @@ diff -ruN -x __pycache__ a/esphome/components/zephyr_pwm/output.py b/esphome/com
  
  def _pin_schema(value: Any) -> ConfigType:
      value = pins.internal_gpio_output_pin_schema(value)
-@@ -36,15 +49,33 @@
+@@ -36,15 +49,31 @@
      return value
  
  
-+
-+
 +def _validate_source(config: ConfigType) -> ConfigType:
 +    """A pin needs nRF52. A devicetree node label works on any Zephyr platform."""
 +    if CONF_PWM in config:
@@ -63,7 +61,7 @@ diff -ruN -x __pycache__ a/esphome/components/zephyr_pwm/output.py b/esphome/com
  )
  
  PWM_BLOCK_COUNT = 4
-@@ -72,6 +103,8 @@
+@@ -72,6 +101,8 @@
  def _allocate_blocks() -> None:
      pwm_blocks: list[PWMBlock] = []
      for cfg in fv.platform_entries(domain=OUTPUT_DOMAIN, platform=DOMAIN):
@@ -72,14 +70,21 @@ diff -ruN -x __pycache__ a/esphome/components/zephyr_pwm/output.py b/esphome/com
          pin_number = cfg[CONF_PIN][CONF_NUMBER]
          period_ns = int(1e9 / cfg[CONF_FREQUENCY])
          pwm_block = next(
-@@ -148,6 +181,14 @@
+@@ -148,6 +179,21 @@
  
  async def to_code(config: ConfigType) -> None:
      zephyr_add_prj_conf("PWM", True)
 +    if CONF_PWM in config:
++        label = config[CONF_PWM]
++        cg.add(
++            cg.RawStatement(
++                f"static_assert(DT_NODE_EXISTS(DT_NODELABEL({label})), "
++                f'"zephyr_pwm: no devicetree node with the label {label}");'
++            )
++        )
 +        var = cg.new_Pvariable(
 +            config[CONF_ID],
-+            cg.RawExpression(f"PWM_DT_SPEC_GET(DT_NODELABEL({config[CONF_PWM]}))"),
++            cg.RawExpression(f"PWM_DT_SPEC_GET(DT_NODELABEL({label}))"),
 +        )
 +        await cg.register_component(var, config)
 +        await output.register_output(var, config)

@@ -1,86 +1,22 @@
 diff -ruN -x __pycache__ a/esphome/components/mdns/__init__.py b/esphome/components/mdns/__init__.py
 --- a/esphome/components/mdns/__init__.py
 +++ b/esphome/components/mdns/__init__.py
-@@ -6,6 +6,7 @@
- from esphome.const import (
-     CONF_API,
-     CONF_DISABLED,
-+    CONF_ENCRYPTION,
-     CONF_ETHERNET,
-     CONF_ID,
-     CONF_OPENTHREAD,
-@@ -16,10 +17,12 @@
-     CONF_WIFI,
-     PlatformFramework,
- )
--from esphome.core import CORE, Lambda, coroutine_with_priority
-+from esphome.const import __version__ as esphome_version
-+from esphome.core import CORE, EsphomeError, Lambda, coroutine_with_priority
- from esphome.coroutine import CoroPriority
- from esphome.cpp_generator import LambdaExpression
- import esphome.final_validate as fv
-+from esphome.helpers import cpp_string_escape
- from esphome.types import ConfigType
- 
- CODEOWNERS = ["@esphome/core"]
-@@ -217,6 +220,56 @@
+@@ -217,6 +217,14 @@
      return True
  
  
-+MAX_TXT_ENTRY_BYTES = 255
-+
-+
-+def txt_record(entries: list[tuple[str, str]]) -> str:
-+    """C string literals for DNS-SD TXT entries, each with its length byte."""
-+    parts = []
-+    for key, value in entries:
-+        entry = f"{key}={value}"
-+        length = len(entry.encode("utf-8"))
-+        if length > MAX_TXT_ENTRY_BYTES:
-+            raise EsphomeError(
-+                f"The mDNS TXT entry '{key}' is {length} bytes, the limit is {MAX_TXT_ENTRY_BYTES}"
-+            )
-+        parts.append(f'"\\{length:03o}" {cpp_string_escape(entry)}')
-+    return " ".join(parts)
-+
-+
 +def _zephyr_to_code() -> None:
-+    """Advertise the API service with the Zephyr mDNS responder.
++    from esphome.components.zephyr import zephyr_add_prj_conf
 +
-+    Zephyr keeps DNS-SD records in flash, so the TXT text is fixed at build time.
-+    The MAC address is filled in at boot.
-+    """
-+    from esphome.components.zephyr import zephyr_add_prj_conf, zephyr_data
-+    from esphome.components.zephyr.const import KEY_BOARD
-+
-+    api_conf = CORE.config.get(CONF_API)
-+    if api_conf is None:
-+        return
-+    entries = []
-+    if friendly_name := CORE.friendly_name:
-+        entries.append(("friendly_name", friendly_name))
-+    entries += [
-+        ("version", esphome_version),
-+        ("mac", "0" * 12),
-+        ("platform", str(CORE.target_platform).upper()),
-+        ("board", zephyr_data()[KEY_BOARD]),
-+        ("network", "ethernet"),
-+        ("config_hash", f"{CORE.config_hash:08x}"),
-+    ]
-+    if CONF_ENCRYPTION in api_conf:
-+        entries.append(("api_encryption", "Noise_NNpsk0_25519_ChaChaPoly_SHA256"))
 +    cg.add_define("USE_MDNS_ZEPHYR_RESPONDER")
-+    cg.add_define("MDNS_ZEPHYR_TXT", cg.RawExpression(txt_record(entries)))
-+    cg.add_define("MDNS_ZEPHYR_INSTANCE", CORE.name)
-+    cg.add_define("MDNS_ZEPHYR_PORT", api_conf[CONF_PORT])
-+    for option in ("MDNS_RESPONDER", "DNS_SD", "MDNS_RESPONDER_DNS_SD"):
++    for option in ("MDNS_RESPONDER", "DNS_SD"):
 +        zephyr_add_prj_conf(option, True)
 +
 +
  @coroutine_with_priority(CoroPriority.NETWORK_SERVICES)
  async def to_code(config: ConfigType) -> None:
      if config[CONF_DISABLED] is True:
-@@ -257,6 +310,9 @@
+@@ -257,6 +265,9 @@
  
      cg.add_define("USE_MDNS")
  
@@ -93,41 +29,76 @@ diff -ruN -x __pycache__ a/esphome/components/mdns/__init__.py b/esphome/compone
 diff -ruN -x __pycache__ a/esphome/components/mdns/mdns_zephyr.cpp b/esphome/components/mdns/mdns_zephyr.cpp
 --- a/esphome/components/mdns/mdns_zephyr.cpp
 +++ b/esphome/components/mdns/mdns_zephyr.cpp
-@@ -3,9 +3,37 @@
+@@ -3,9 +3,72 @@
  
  #include "mdns_component.h"
  
 +#ifdef USE_MDNS_ZEPHYR_RESPONDER
-+#include "esphome/core/helpers.h"
-+
++#include <array>
++#include <cstring>
++#include <string>
 +#include <zephyr/net/dns_sd.h>
-+#include <string_view>
-+
-+// The TXT text is writable. The record only points to it.
-+static char mdns_txt[] = MDNS_ZEPHYR_TXT;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-+
-+DNS_SD_REGISTER_TCP_SERVICE(esphome_api, MDNS_ZEPHYR_INSTANCE, "_esphomelib", "local", mdns_txt, MDNS_ZEPHYR_PORT);
++#include <zephyr/net/mdns_responder.h>
++#include <zephyr/sys/byteorder.h>
++#include "esphome/core/application.h"
++#include "esphome/core/log.h"
 +#endif
 +
  namespace esphome::mdns {
  
 -#ifdef USE_MDNS_STORE_SERVICES
 +#ifdef USE_MDNS_ZEPHYR_RESPONDER
-+void MDNSComponent::setup() {
-+  static constexpr char KEY[] = "mac=";
-+  static constexpr char HEX[] = "0123456789abcdef";
-+  const size_t pos = std::string_view(mdns_txt, sizeof(mdns_txt) - 1).find(KEY);
-+  if (pos == std::string_view::npos) {
-+    return;
++ESPHOME_LOG_TAG(TAG, "mdns");
++
++// The Zephyr responder keeps the pointers it is given, so everything lives for the whole run.
++struct ZephyrServiceStorage {
++  std::string txt;
++  uint16_t port;
++};
++
++static std::array<ZephyrServiceStorage, MDNS_SERVICE_COUNT> storage;  // NOLINT
++static std::array<dns_sd_rec, MDNS_SERVICE_COUNT> records;            // NOLINT
++
++static void register_zephyr(MDNSComponent *comp, StaticVector<MDNSService, MDNS_SERVICE_COUNT> &services) {
++  const char *instance = App.get_name().c_str();
++  size_t count = 0;
++  for (const auto &service : services) {
++    auto &entry = storage[count];
++    entry.port = sys_cpu_to_be16(service.port.value());
++    for (const auto &record : service.txt_records) {
++      const char *key = MDNS_STR_ARG(record.key);
++      const char *value = MDNS_STR_ARG(record.value);
++      size_t length = strlen(key) + 1 + strlen(value);
++      if (length > UINT8_MAX) {
++        ESP_LOGW(TAG, "TXT %s of %s is too long", key, MDNS_STR_ARG(service.service_type));
++        continue;
++      }
++      entry.txt.push_back(static_cast<char>(length));
++      entry.txt.append(key).append("=").append(value);
++    }
++    // An empty TXT record is a single zero length string
++    if (entry.txt.empty()) {
++      entry.txt.push_back('\0');
++    }
++    records[count] = {
++        .instance = instance,
++        .service = MDNS_STR_ARG(service.service_type),
++        .proto = MDNS_STR_ARG(service.proto),
++        .domain = "local",
++        .text = entry.txt.c_str(),
++        .text_size = entry.txt.size(),
++        .port = &entry.port,
++    };
++    count++;
 +  }
-+  uint8_t mac_raw[MAC_ADDRESS_SIZE];
-+  get_mac_address_raw(mac_raw);
-+  char *mac = mdns_txt + pos + sizeof(KEY) - 1;
-+  for (size_t i = 0; i < MAC_ADDRESS_SIZE; i++) {
-+    mac[i * 2] = HEX[mac_raw[i] >> 4];
-+    mac[i * 2 + 1] = HEX[mac_raw[i] & 0xF];
++  int err = mdns_responder_set_ext_records(records.data(), count);
++  if (err != 0) {
++    ESP_LOGW(TAG, "Registering services failed: %d", err);
++    comp->mark_failed();
 +  }
 +}
++
++void MDNSComponent::setup() { this->setup_buffers_and_register_(register_zephyr); }
 +#elif defined(USE_MDNS_STORE_SERVICES)
  // Zephyr has no local IP mDNS responder. When a consumer (ex. the OpenThread SRP
  // client) enables service storage, it reads the compiled records via get_services()

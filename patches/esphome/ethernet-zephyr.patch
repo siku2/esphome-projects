@@ -60,7 +60,7 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component.h b/es
 diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr.cpp b/esphome/components/ethernet/ethernet_component_zephyr.cpp
 --- a/esphome/components/ethernet/ethernet_component_zephyr.cpp
 +++ b/esphome/components/ethernet/ethernet_component_zephyr.cpp
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,291 @@
 +#include "ethernet_component.h"
 +
 +#if defined(USE_ETHERNET) && defined(USE_ZEPHYR)
@@ -122,6 +122,7 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr
 +  int err = net_if_up(this->iface_);
 +  if (err != 0 && err != -EALREADY) {
 +    ESP_LOGE(TAG, "Bringing the interface up failed: %d", err);
++    this->mark_failed();
 +    return;
 +  }
 +#ifdef USE_ETHERNET_MANUAL_IP
@@ -131,6 +132,8 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr
 +  struct net_in_addr subnet = to_in_addr(manual_ip.subnet);
 +  if (net_if_ipv4_addr_add(this->iface_, &addr, NET_ADDR_MANUAL, 0) == nullptr) {
 +    ESP_LOGE(TAG, "Adding the IP address failed");
++    this->mark_failed();
++    return;
 +  }
 +  if (!net_if_ipv4_set_netmask_by_addr(this->iface_, &addr, &subnet)) {
 +    ESP_LOGW(TAG, "Setting the subnet mask failed");
@@ -219,7 +222,7 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/ethernet_component_zephyr
 +        break;
 +      case EthernetComponentState::CONNECTING:
 +        if (previous == EthernetComponentState::CONNECTED) {
-+          ESP_LOGW(TAG, "Connection lost; waiting for an IP address");
++          ESP_LOGW(TAG, "Connection lost, waiting for an IP address");
 +        } else {
 +          ESP_LOGI(TAG, "Starting connection");
 +        }
@@ -377,7 +380,7 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/com
  
      cg.add(var.set_type(ETHERNET_TYPES[config[CONF_TYPE]]))
      add_use_address(var, config[CONF_USE_ADDRESS])
-@@ -805,6 +809,34 @@
+@@ -805,6 +809,36 @@
      cg.add_library(_RP2_SPI_LIBRARIES[config[CONF_TYPE]], None)
  
  
@@ -388,7 +391,7 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/com
 +    # ESPHome keeps IP addresses as in6_addr, so IPv6 stays on in the stack
 +    for option in ("NETWORKING", "NET_IPV4", "NET_IPV6", "NET_TCP", "NET_UDP"):
 +        zephyr_add_prj_conf(option, True)
-+    # DHCP, DNS, mDNS and the OTA listener hold contexts too. Each API client needs one more.
++    # DHCP, DNS (one per server), mDNS and the OTA listener hold contexts too. Each API client needs one more.
 +    zephyr_add_prj_conf("NET_MAX_CONTEXTS", 16)
 +    zephyr_add_prj_conf("NET_MAX_CONN", 16)
 +    zephyr_add_prj_conf("NET_PKT_RX_COUNT", 16)
@@ -403,6 +406,8 @@ diff -ruN -x __pycache__ a/esphome/components/ethernet/__init__.py b/esphome/com
 +    zephyr_add_prj_conf("NET_HOSTNAME_ENABLE", True)
 +    zephyr_add_prj_conf("NET_HOSTNAME_DYNAMIC", True)
 +    zephyr_add_prj_conf("DNS_RESOLVER", True)
++    # The default of 1 drops the second DNS server
++    zephyr_add_prj_conf("DNS_RESOLVER_MAX_SERVERS", 2)
 +    # setup() brings the interface up after it sets the hostname and MAC
 +    zephyr_add_prj_conf("ETH_NET_IF_NO_AUTO_START", True)
 +    if CONF_MANUAL_IP not in config:
