@@ -7,6 +7,7 @@
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "hub_records.h"
 
 namespace esphome::surenet_hub {
 
@@ -46,7 +47,7 @@ HubTask::HubTask(const HubSettings &settings, task_util::LoopInbox<Event> &event
     if (device.product_type == FLAP_PRODUCT_TYPE && device.mac != settings.flap_eui)
       this->adopt_flap_(device.mac);
   }
-  if (!this->hub_.is_known(this->settings_.flap_eui))
+  if (has_flap(this->settings_.flap_eui) && !this->hub_.is_known(this->settings_.flap_eui))
     this->hub_.add_device(this->settings_.flap_eui, FLAP_PRODUCT_TYPE);
 }
 
@@ -129,6 +130,10 @@ void HubTask::handle_(const TaskItem &item) {
       break;
     case ItemKind::UNPAIR:
       this->last_now_us_ = std::max(monotonic_us(), this->last_now_us_);
+      if (!has_flap(this->settings_.flap_eui)) {
+        ESP_LOGW(TAG, "No flap is paired");
+        break;
+      }
       ESP_LOGI(TAG, "Unpairing the flap at its next awake report");
       this->hub_.unpair_device(this->settings_.flap_eui, this->last_now_us_);
       break;
@@ -170,6 +175,10 @@ void HubTask::start_radio_() {
 }
 
 void HubTask::run_flap_command_(const TaskItem &item) {
+  if (!has_flap(this->settings_.flap_eui)) {
+    ESP_LOGW(TAG, "No flap is paired, the command is dropped");
+    return;
+  }
   switch (item.kind) {
     case ItemKind::LOCK_MODE:
       this->lock_mode_counter_ = this->flap_.set_lock_mode(static_cast<surenet::LockMode>(item.value));
@@ -195,8 +204,16 @@ void HubTask::adopt_flap_(const surenet::Eui64 &mac) {
   if (mac == this->settings_.flap_eui)
     return;
   ESP_LOGI(TAG, "A new flap is paired, it replaces the old one");
-  this->hub_.remove_device(this->settings_.flap_eui);
+  const surenet::Eui64 old_eui = this->settings_.flap_eui;
   this->settings_.flap_eui = mac;
+  this->hub_.remove_device(old_eui);
+  this->post_flap_eui_(mac);
+  Event offline;
+  offline.kind = EventKind::ONLINE;
+  this->post_event_(std::move(offline));
+}
+
+void HubTask::post_flap_eui_(const surenet::Eui64 &mac) {
   Event event;
   event.kind = EventKind::FLAP_EUI;
   event.blob.assign(mac.begin(), mac.end());
@@ -256,7 +273,9 @@ void HubTask::on_associated(const surenet::Eui64 &mac, uint8_t product_type, uin
     this->request_connected_();
 }
 
-void HubTask::on_awake(const surenet::Eui64 &, const surenet::AwakeReport &report) {
+void HubTask::on_awake(const surenet::Eui64 &mac, const surenet::AwakeReport &report) {
+  if (mac != this->settings_.flap_eui)
+    return;
   if (report.mode == AWAKE_NEEDS_KEY)
     ESP_LOGI(TAG, "The flap asks for a new key");
   Event event;
@@ -279,7 +298,16 @@ void HubTask::on_device_online(const surenet::Eui64 &mac, bool online) {
     this->request_connected_();
 }
 
-void HubTask::on_device_unpaired(const surenet::Eui64 &) { ESP_LOGI(TAG, "The flap was unpaired"); }
+void HubTask::on_device_unpaired(const surenet::Eui64 &mac) {
+  if (mac != this->settings_.flap_eui)
+    return;
+  ESP_LOGI(TAG, "The flap was unpaired");
+  this->settings_.flap_eui = {};
+  this->post_flap_eui_(this->settings_.flap_eui);
+  Event event;
+  event.kind = EventKind::ONLINE;
+  this->post_event_(std::move(event));
+}
 
 void HubTask::on_pairing_changed(bool active) {
   ESP_LOGI(TAG, "Pairing mode %s", active ? "on" : "off");

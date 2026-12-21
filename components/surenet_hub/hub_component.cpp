@@ -8,6 +8,7 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
+#include "hub_records.h"
 #include "hub_storage.h"
 
 namespace esphome::surenet_hub {
@@ -193,31 +194,31 @@ bool SurenetHub::post_(const TaskItem &item) {
   return true;
 }
 
-void SurenetHub::send_lock_mode(size_t index) {
+bool SurenetHub::send_lock_mode(size_t index) {
   if (index >= sizeof(LOCK_MODE_BYTES))
-    return;
+    return false;
   TaskItem item;
   item.kind = ItemKind::LOCK_MODE;
   item.value = LOCK_MODE_BYTES[index];
-  this->post_(item);
+  return this->post_(item);
 }
 
-void SurenetHub::send_tag(const Pet &pet) {
+bool SurenetHub::send_tag(const Pet &pet) {
   TaskItem item;
   item.kind = ItemKind::SET_TAG;
   item.slot = pet.slot();
   item.value = pet.profile_byte();
   item.tag = pet.tag();
-  this->post_(item);
+  return this->post_(item);
 }
 
-void SurenetHub::send_remove_tag(const Pet &pet) {
+bool SurenetHub::send_remove_tag(const Pet &pet) {
   TaskItem item;
   item.kind = ItemKind::REMOVE_TAG;
   item.slot = pet.slot();
   item.value = pet.profile_byte();
   item.tag = pet.tag();
-  this->post_(item);
+  return this->post_(item);
 }
 
 void SurenetHub::send_curfew() {
@@ -329,6 +330,8 @@ void SurenetHub::handle_event_(Event &event) {
     case EventKind::ONLINE:
       if (this->flap_connected_ != nullptr)
         this->flap_connected_->publish_state(event.flag);
+      if (event.flag)
+        this->send_curfew();
       break;
     case EventKind::AWAKE:
       if (this->battery_voltage_ != nullptr)
@@ -384,6 +387,8 @@ void SurenetHub::handle_event_(Event &event) {
       std::copy_n(event.blob.begin(), flap_eui.size(), flap_eui.begin());
       if (!this->restarting_)
         store_flap_eui(flap_eui);
+      if (has_flap(flap_eui))
+        this->send_curfew();
       break;
     }
     case EventKind::COUNTER:

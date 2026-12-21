@@ -114,7 +114,7 @@ class Pet {
 
   void setup();
   void set_chip_text(const std::string &text);
-  void set_profile_index(size_t index);
+  bool set_profile_index(size_t index);
   void on_movement(bool inside, int64_t time);
   void on_hesitation();
   void on_prey();

@@ -29,6 +29,29 @@ void test_empty_identity_is_not_provisioned() {
   CHECK(!decode_identity(record, hub, flap));
 }
 
+void test_identity_without_flap_stays_provisioned() {
+  surenet::HubConfig hub;
+  hub.eui = surenet::test::eui(0x10);
+  hub.key_mask = surenet::test::made_up_mask();
+  hub.pan_id = 0x1234;
+  const IdentityRecord record = encode_identity(hub, surenet::Eui64{});
+
+  surenet::HubConfig out;
+  surenet::Eui64 out_flap = surenet::test::eui(0x30);
+  CHECK(decode_identity(record, out, out_flap));
+  CHECK(out.eui == hub.eui);
+  CHECK(out.pan_id == 0x1234);
+  CHECK(!has_flap(out_flap));
+}
+
+void test_has_flap() {
+  CHECK(!has_flap(surenet::Eui64{}));
+  CHECK(has_flap(surenet::test::eui(0x30)));
+  surenet::Eui64 last{};
+  last.back() = 1;
+  CHECK(has_flap(last));
+}
+
 void test_device_list_round_trip() {
   std::vector<uint8_t> blob;
   for (uint8_t i = 0; i < 3; i++) {
@@ -73,6 +96,8 @@ void test_counter_round_trip() {
 int main() {
   test_identity_round_trip();
   test_empty_identity_is_not_provisioned();
+  test_identity_without_flap_stays_provisioned();
+  test_has_flap();
   test_device_list_round_trip();
   test_empty_device_list();
   test_device_list_is_capped();

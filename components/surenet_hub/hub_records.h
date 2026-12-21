@@ -27,6 +27,11 @@ inline std::vector<surenet::KnownDevice> decode_devices(const std::vector<uint8_
   return decode_devices(blob.data(), blob.size());
 }
 
+/// An all-zero flap EUI means that no flap is paired.
+inline bool has_flap(const surenet::Eui64 &flap_eui) {
+  return std::any_of(flap_eui.begin(), flap_eui.end(), [](uint8_t byte) { return byte != 0; });
+}
+
 /// The identity as one fixed size record. The first byte is zero when the hub is not provisioned.
 using IdentityRecord = std::array<uint8_t, 1 + 8 + 16 + 8 + 2>;
 

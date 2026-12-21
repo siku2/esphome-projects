@@ -68,6 +68,7 @@ class HubTask : public surenet::Transmit,
   void request_connected_();
   void send_connected_();
   void post_event_(Event &&event);
+  void post_flap_eui_(const surenet::Eui64 &mac);
 
   HubSettings settings_;
   task_util::LoopInbox<Event> &events_;

@@ -63,9 +63,9 @@ class SurenetHub : public Component {
   /// Erases the identity and restarts.
   void clear_provisioning();
 
-  void send_lock_mode(size_t index);
-  void send_tag(const Pet &pet);
-  void send_remove_tag(const Pet &pet);
+  bool send_lock_mode(size_t index);
+  bool send_tag(const Pet &pet);
+  bool send_remove_tag(const Pet &pet);
   void send_curfew();
   void set_curfew_enabled(bool enabled);
   void set_pairing(bool on);

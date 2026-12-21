@@ -43,8 +43,11 @@ void LockModeSelect::revert() {
 }
 
 void LockModeSelect::control(size_t index) {
+  if (!this->parent_->send_lock_mode(index)) {
+    ESP_LOGW(TAG, "The lock mode was not sent");
+    return;
+  }
   this->publish_state(index);
-  this->parent_->send_lock_mode(index);
 }
 
 void PetProfileSelect::restore() {
@@ -56,9 +59,10 @@ void PetProfileSelect::restore() {
 }
 
 void PetProfileSelect::control(size_t index) {
+  if (!this->parent_->set_profile_index(index))
+    return;
   this->publish_state(index);
   this->pref_.save(&index);
-  this->parent_->set_profile_index(index);
 }
 
 void PetChipText::restore() {
@@ -85,8 +89,11 @@ void PetToggleButton::press_action() { this->parent_->toggle(); }
 void CurfewTime::restore(const char *key, uint8_t hour, uint8_t minute) {
   this->pref_ = make_stable_preference<datetime::TimeEntityRestoreState>(key);
   datetime::TimeEntityRestoreState stored;
-  if (this->pref_.load(&stored)) {
-    stored.apply(this);
+  if (this->pref_.load(&stored) && stored.hour < 24 && stored.minute < 60) {
+    this->hour_ = stored.hour;
+    this->minute_ = stored.minute;
+    this->second_ = 0;
+    this->publish_state();
     return;
   }
   this->hour_ = hour;
@@ -199,7 +206,10 @@ void Pet::Movement::show(int64_t time) {
 void Pet::set_chip_text(const std::string &text) {
   if (text.empty()) {
     if (this->has_tag_) {
-      this->hub_->send_remove_tag(*this);
+      if (!this->hub_->send_remove_tag(*this)) {
+        ESP_LOGW(TAG, "The tag removal of %s was not sent", this->name_);
+        return;
+      }
       this->has_tag_ = false;
       ESP_LOGI(TAG, "Removed the tag of %s", this->name_);
     }
@@ -211,17 +221,29 @@ void Pet::set_chip_text(const std::string &text) {
     ESP_LOGW(TAG, "The chip number of %s is not valid", this->name_);
     return;
   }
+  const surenet::TagCode previous_tag = this->tag_;
+  const bool had_tag = this->has_tag_;
   this->tag_ = surenet::encode_tag(id);
   this->has_tag_ = true;
-  this->hub_->send_tag(*this);
+  if (!this->hub_->send_tag(*this)) {
+    this->tag_ = previous_tag;
+    this->has_tag_ = had_tag;
+    ESP_LOGW(TAG, "The tag of %s was not sent", this->name_);
+    return;
+  }
   this->chip_->show(surenet::format_tag(id));
   ESP_LOGI(TAG, "Set the tag of %s in slot %u", this->name_, this->slot_);
 }
 
-void Pet::set_profile_index(size_t index) {
+bool Pet::set_profile_index(size_t index) {
+  const size_t previous = this->profile_index_;
   this->profile_index_ = index;
-  if (this->has_tag_)
-    this->hub_->send_tag(*this);
+  if (this->has_tag_ && !this->hub_->send_tag(*this)) {
+    this->profile_index_ = previous;
+    ESP_LOGW(TAG, "The profile of %s was not sent", this->name_);
+    return false;
+  }
+  return true;
 }
 
 void Pet::on_movement(bool inside, int64_t time) {
