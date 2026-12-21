@@ -32,7 +32,13 @@ let
     # The nixpkgs test suite takes minutes and does not cover the patches
     doCheck = false;
   });
-  esphomeEnv = imxrt.esphomeEnv // ihbV2.esphomeEnv;
+  esphomeEnv =
+    imxrt.esphomeEnv
+    // ihbV2.esphomeEnv
+    // {
+      # ESP32 builds keep the cmake and ninja of ESP-IDF even though imxrt puts newer ones on PATH
+      ESPHOME_IDF_DEFAULT_TOOLS_FORCE = "required;cmake;ninja";
+    };
   exportEnv = lib.concatStrings (
     lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") esphomeEnv
   );
