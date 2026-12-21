@@ -9,9 +9,8 @@ from aioesphomeapi import BinarySensorInfo, BinarySensorState
 
 from bean.provision import api, ha
 from bean.provision.common import ProvisionError
-from bean.provision.profiles import all_profiles
-from bean.provision.profiles.surenet_hub import commands
-from bean.provision.profiles.surenet_hub.values import (
+from bean.provision.surenet_hub import commands
+from bean.provision.surenet_hub.values import (
     provision_values,
     read_key_mask,
 )
@@ -36,10 +35,6 @@ def values(tmp_path: Path, **changes: Any) -> dict[str, Any]:
         "hub_counter": 7,
     }
     return dict(provision_values(**{**given, **changes}))
-
-
-def test_profile_is_registered() -> None:
-    assert all_profiles()["surenet-hub"].project_name == b"siku2.surenet-hub"
 
 
 def test_values_sent_to_the_action(tmp_path: Path) -> None:
@@ -82,11 +77,25 @@ def test_key_mask_as_hex_text(tmp_path: Path) -> None:
     assert read_key_mask(path) == MASK.hex()
 
 
-@pytest.mark.parametrize("content", [b"", MASK[:15], MASK + b"\x00", b"zz" * 16])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        MASK[:15],
+        MASK + b"\x00",
+        b"zz" * 16,
+        b"secretmask!",
+        b"0123456789abcdef" * 3,
+    ],
+)
 def test_key_mask_refused_without_leaking_it(tmp_path: Path, content: bytes) -> None:
     with pytest.raises(ProvisionError) as error:
         read_key_mask(mask_file(tmp_path, content))
-    assert content.decode(errors="ignore") not in str(error.value) or not content
+    message = str(error.value)
+    assert repr(content) not in message
+    if content:
+        assert content.hex() not in message.lower()
+        assert content.decode(errors="ignore") not in message
 
 
 def test_key_mask_file_missing(tmp_path: Path) -> None:
@@ -142,12 +151,11 @@ def test_sensor_found_by_object_id_and_missing_sensor() -> None:
         commands.find_sensor([sensor("Other", "other")])
 
 
-def run_provision(
+def fake_device(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
     provisioned: bool,
-) -> list[tuple[str, dict[str, Any]]]:
+) -> tuple[argparse.Namespace, list[tuple[str, dict[str, Any]]]]:
     calls: list[tuple[str, dict[str, Any]]] = []
 
     async def run_action(
@@ -178,8 +186,30 @@ def run_provision(
         flap_eui=FLAP,
         hub_counter=3,
     )
+    return args, calls
+
+
+def run_provision(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    provisioned: bool,
+) -> list[tuple[str, dict[str, Any]]]:
+    args, calls = fake_device(monkeypatch, tmp_path, provisioned)
     commands.cmd_provision(args)
     assert MASK.hex() not in capsys.readouterr().out
+    return calls
+
+
+def run_clear(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    provisioned: bool,
+) -> list[tuple[str, dict[str, Any]]]:
+    args, calls = fake_device(monkeypatch, tmp_path, provisioned)
+    commands.cmd_clear(args)
+    capsys.readouterr()
     return calls
 
 
@@ -210,3 +240,22 @@ def test_provision_command_fails_when_not_provisioned(
 ) -> None:
     with pytest.raises(ProvisionError, match="not provisioned"):
         run_provision(monkeypatch, tmp_path, capsys, False)
+
+
+def test_clear_command_fails_when_still_provisioned(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(ProvisionError, match="still reports"):
+        run_clear(monkeypatch, tmp_path, capsys, True)
+
+
+def test_clear_command_succeeds_when_cleared(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run_clear(monkeypatch, tmp_path, capsys, False) == [
+        ("clear_provisioning", {})
+    ]

@@ -5,6 +5,7 @@
   restore  Write a backup (or a raw image) back to the chip.
   logs     Stream the log of an installed device.
   upload   Upload a firmware image to an installed device over the air.
+  surenet-hub  Provision or clear an installed SureNet hub.
   ha       Log in to or out of Home Assistant.
 
 A profile adds project specific checks, steps and commands. It is picked from
@@ -36,6 +37,7 @@ from bean.provision.firmware import (
 )
 from bean.provision.profiles import Profile, all_profiles, detect_profile
 from bean.provision.secrets_file import load_secrets, wifi_credentials
+from bean.provision.surenet_hub import commands as surenet_hub
 from bean.provision.wifi import improv_host, wait_for_port
 
 APP = "nix run .#bean -- provision"
@@ -422,6 +424,7 @@ def add_command(
     logs.add_command(commands)
     upload.add_command(commands)
     ha.add_command(commands)
+    surenet_hub.add_command(commands)
     for profile in profiles.values():
         profile.add_subcommands(commands)
 
