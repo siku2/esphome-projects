@@ -11,6 +11,8 @@
 namespace esphome::surenet_hub {
 
 constexpr size_t MAX_PSDU_LENGTH = 127;
+constexpr uint32_t FAST_POLL_MS = 500;
+constexpr uint32_t SLOW_POLL_MS = 5000;
 
 enum class ItemKind : uint8_t {
   FRAME,

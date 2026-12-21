@@ -51,7 +51,6 @@ AUTO_LOAD = [
 ]
 DEPENDENCIES = ["time"]
 
-# Guess: the name that the i.MX RT platform component registers as target platform.
 PLATFORM_IMXRT = "imxrt"
 
 CONF_LOCK_MODE_OPTIONS = "lock_mode_options"
@@ -107,7 +106,8 @@ PairingSwitch = surenet_hub_ns.class_("PairingSwitch", switch.Switch)
 FastPollingSwitch = surenet_hub_ns.class_("FastPollingSwitch", switch.Switch)
 CurfewTime = surenet_hub_ns.class_("CurfewTime", datetime.TimeEntity)
 
-CHIP_PATTERN = "^([0-9]{1,4}[.][0-9]{12})?$"
+CHIP_PATTERN = "^([0-9]{1,4}[.][0-9]{1,12})?$"
+CHIP_MAX_LENGTH = 17
 
 
 def _supported_target(config: ConfigType) -> ConfigType:
@@ -120,6 +120,20 @@ def _curfew_times(config: ConfigType) -> ConfigType:
     if (CONF_CURFEW_LOCK_TIME in config) != (CONF_CURFEW_UNLOCK_TIME in config):
         raise cv.Invalid("The curfew needs both a lock time and an unlock time")
     return config
+
+
+def _curfew_enabled_needs_times(config: ConfigType) -> ConfigType:
+    if CONF_CURFEW_ENABLED in config and CONF_CURFEW_LOCK_TIME not in config:
+        raise cv.Invalid("curfew_enabled needs curfew_lock_time and curfew_unlock_time")
+    return config
+
+
+def _unique_options(options: list[str]) -> list[str]:
+    if any(not option for option in options):
+        raise cv.Invalid("An option must not be empty")
+    if len(options) != len(set(options)):
+        raise cv.Invalid("The options must be different")
+    return options
 
 
 def _unique_slots(pets: list[ConfigType]) -> list[ConfigType]:
@@ -214,9 +228,15 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_CHANNEL, default=15): cv.int_range(min=11, max=26),
             cv.Optional(
                 CONF_LOCK_MODE_OPTIONS, default=DEFAULT_LOCK_MODE_OPTIONS
-            ): cv.All(cv.ensure_list(cv.string_strict), cv.Length(min=4, max=4)),
+            ): cv.All(
+                cv.ensure_list(cv.string_strict),
+                cv.Length(min=4, max=4),
+                _unique_options,
+            ),
             cv.Optional(CONF_PROFILE_OPTIONS, default=DEFAULT_PROFILE_OPTIONS): cv.All(
-                cv.ensure_list(cv.string_strict), cv.Length(min=2, max=2)
+                cv.ensure_list(cv.string_strict),
+                cv.Length(min=2, max=2),
+                _unique_options,
             ),
             cv.Optional(CONF_PET_LABELS, default={}): _PET_LABELS_SCHEMA,
             cv.Optional(CONF_FLAP_DEVICE_ID): cv.use_id(Device),
@@ -263,6 +283,7 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _curfew_times,
+    _curfew_enabled_needs_times,
     _supported_target,
 )
 
@@ -291,7 +312,7 @@ async def _new_pet(
     )({CONF_ID: f"{prefix}_chip", CONF_NAME: f"{name} {labels[CONF_CHIP]}"})
     _set_device(chip_conf, device_id)
     chip = await text.new_text(
-        chip_conf, pattern=CHIP_PATTERN, min_length=0, max_length=16
+        chip_conf, pattern=CHIP_PATTERN, min_length=0, max_length=CHIP_MAX_LENGTH
     )
     cg.add(chip.set_parent(pet))
     cg.add(pet.set_chip(chip))

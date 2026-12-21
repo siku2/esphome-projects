@@ -60,8 +60,8 @@ bool store_provisioning(const StoredProvisioning &in) {
   const IdentityRecord identity = encode_identity(in.hub, in.flap_eui);
   const auto counter = encode_counter(in.hub_counter);
   const DeviceListRecord devices{};
-  return identity_pref().save(identity.data(), identity.size()) &&
-         counter_pref().save(counter.data(), counter.size()) && write(devices_pref(), devices.data(), devices.size());
+  return write(devices_pref(), devices.data(), devices.size()) &&
+         identity_pref().save(identity.data(), identity.size()) && counter_pref().save(counter.data(), counter.size());
 }
 
 bool clear_provisioning() {

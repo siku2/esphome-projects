@@ -393,6 +393,26 @@ void test_on_connected() {
   CHECK(t.flap.pending_count() == 4);
 }
 
+void test_reset() {
+  Rig t;
+  t.flap.set_poll_interval(500);
+  t.feed({make(0x0c, 7, {0x65, 0x14, 0, 0, 0xe1, 0x0c, 0, 0, 0x1b, 1, 0, 0, 0, 0, 0, 0})});
+  CHECK(t.listener.batteries.size() == 1);
+  CHECK(t.flap.pending_count() == 1);
+
+  t.flap.reset();
+  CHECK(t.flap.pending_count() == 0);
+  CHECK(!t.flap.next_deadline());
+  t.now += 1000;
+  const size_t sent = t.sent.size();
+  t.flap.poll();
+  CHECK(t.sent.size() == sent);
+
+  t.feed({make(0x0c, 7, {0x65, 0x14, 0, 0, 0xe1, 0x0c, 0, 0, 0x1b, 1, 0, 0, 0, 0, 0, 0})});
+  CHECK(t.listener.batteries.size() == 2);
+  CHECK(t.flap.hub_counter() == 1);
+}
+
 void test_other_cmd_ignored() {
   Rig t;
   const Bytes body = {1, 2, 3};
@@ -417,6 +437,7 @@ int main() {
   test_pending();
   test_pending_ack();
   test_on_connected();
+  test_reset();
   test_other_cmd_ignored();
   std::puts("flap_test: ok");
   return 0;

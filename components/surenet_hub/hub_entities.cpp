@@ -266,8 +266,8 @@ void Pet::on_movement(bool inside, int64_t time) {
   this->publish_stats_(now);
   this->save_stats_();
   Movement &movement = inside ? this->last_entry_ : this->last_exit_;
-  movement.show(time);
-  movement.pref.save(&time);
+  movement.show(now);
+  movement.pref.save(&now);
 }
 
 void Pet::count_trip_() {

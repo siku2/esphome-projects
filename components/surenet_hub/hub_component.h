@@ -84,6 +84,7 @@ class SurenetHub : public Component {
 
  protected:
   bool post_(const TaskItem &item);
+  bool post_to_flap_(const TaskItem &item);
   void handle_event_(Event &event);
   void handle_pet_event_(const Event &event);
   void on_time_sync_();
@@ -126,6 +127,7 @@ class SurenetHub : public Component {
   task_util::LoopInbox<Event> events_;
   std::unique_ptr<HubTask> task_;
   bool provisioned_state_{false};
+  bool flap_paired_{false};
   bool time_valid_{false};
   bool curfew_dirty_{false};
   int32_t utc_offset_s_{0};

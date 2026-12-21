@@ -25,8 +25,6 @@ static constexpr uint32_t UNKNOWN_HOLD_MS = 30000;
 static constexpr uint32_t RESTART_DELAY_MS = 1000;
 // The counter is saved at most once per interval, so a power loss can lose up to this many values.
 static constexpr uint16_t COUNTER_RESTORE_MARGIN = 64;
-static constexpr uint32_t FAST_POLL_MS = 500;
-static constexpr uint32_t SLOW_POLL_MS = 5000;
 static constexpr uint32_t MINUTES_PER_DAY = 24 * 60;
 static constexpr uint8_t LOCK_MODE_BYTES[] = {
     static_cast<uint8_t>(surenet::LockMode::UNLOCKED),
@@ -93,6 +91,7 @@ void SurenetHub::setup() {
   settings.hub_counter = stored.hub_counter + COUNTER_RESTORE_MARGIN;
   settings.channel = this->channel_;
   settings.devices = std::move(stored.devices);
+  this->flap_paired_ = has_flap(settings.flap_eui);
   this->counter_ = settings.hub_counter;
   store_counter(this->counter_);
   this->counter_saved_ = true;
@@ -194,13 +193,21 @@ bool SurenetHub::post_(const TaskItem &item) {
   return true;
 }
 
+bool SurenetHub::post_to_flap_(const TaskItem &item) {
+  if (!this->flap_paired_) {
+    ESP_LOGW(TAG, "No flap is paired, the command is not sent");
+    return false;
+  }
+  return this->post_(item);
+}
+
 bool SurenetHub::send_lock_mode(size_t index) {
   if (index >= sizeof(LOCK_MODE_BYTES))
     return false;
   TaskItem item;
   item.kind = ItemKind::LOCK_MODE;
   item.value = LOCK_MODE_BYTES[index];
-  return this->post_(item);
+  return this->post_to_flap_(item);
 }
 
 bool SurenetHub::send_tag(const Pet &pet) {
@@ -209,7 +216,7 @@ bool SurenetHub::send_tag(const Pet &pet) {
   item.slot = pet.slot();
   item.value = pet.profile_byte();
   item.tag = pet.tag();
-  return this->post_(item);
+  return this->post_to_flap_(item);
 }
 
 bool SurenetHub::send_remove_tag(const Pet &pet) {
@@ -218,12 +225,13 @@ bool SurenetHub::send_remove_tag(const Pet &pet) {
   item.slot = pet.slot();
   item.value = pet.profile_byte();
   item.tag = pet.tag();
-  return this->post_(item);
+  return this->post_to_flap_(item);
 }
 
 void SurenetHub::send_curfew() {
 #ifdef USE_DATETIME_TIME
-  if (this->curfew_lock_time_ == nullptr || this->curfew_unlock_time_ == nullptr || this->task_ == nullptr)
+  if (this->curfew_lock_time_ == nullptr || this->curfew_unlock_time_ == nullptr || this->task_ == nullptr ||
+      !this->flap_paired_)
     return;
   if (!this->time_valid_) {
     this->curfew_dirty_ = true;
@@ -266,7 +274,7 @@ void SurenetHub::set_fast_polling(bool on) {
   TaskItem item;
   item.kind = ItemKind::POLL_INTERVAL;
   item.number = on ? FAST_POLL_MS : SLOW_POLL_MS;
-  if (this->post_(item))
+  if (this->post_to_flap_(item))
     this->fast_polling_->publish_state(on);
 }
 
@@ -387,8 +395,14 @@ void SurenetHub::handle_event_(Event &event) {
       std::copy_n(event.blob.begin(), flap_eui.size(), flap_eui.begin());
       if (!this->restarting_)
         store_flap_eui(flap_eui);
-      if (has_flap(flap_eui))
+      this->flap_paired_ = has_flap(flap_eui);
+      if (this->flap_paired_) {
         this->send_curfew();
+        for (Pet *pet : this->pets_) {
+          if (pet->has_tag())
+            this->send_tag(*pet);
+        }
+      }
       break;
     }
     case EventKind::COUNTER:

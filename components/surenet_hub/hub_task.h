@@ -64,6 +64,7 @@ class HubTask : public surenet::Transmit,
   void run_flap_command_(const TaskItem &item);
   void run_due_work_();
   void start_radio_();
+  void reset_flap_state_();
   void adopt_flap_(const surenet::Eui64 &mac);
   void request_connected_();
   void send_connected_();
@@ -84,6 +85,7 @@ class HubTask : public surenet::Transmit,
   bool connect_pending_{false};
   bool radio_wanted_{false};
   std::optional<uint16_t> lock_mode_counter_;
+  uint32_t poll_interval_ms_{SLOW_POLL_MS};
 };
 
 }  // namespace esphome::surenet_hub

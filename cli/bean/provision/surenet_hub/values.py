@@ -10,7 +10,7 @@ from bean.provision.common import ProvisionError
 EUI = re.compile(r"[0-9a-fA-F]{16}")
 KEY_MASK_BYTES = 16
 MAX_PAN_ID = 0xFFFE
-MAX_COUNTER = 0xFFFFFFFF
+MAX_COUNTER = 0xFFFF
 
 
 def parse_eui(value: str, option: str) -> str:

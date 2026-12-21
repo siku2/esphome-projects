@@ -66,7 +66,7 @@ def test_eui_refused(tmp_path: Path, eui: str) -> None:
         values(tmp_path, flap_eui=eui)
 
 
-@pytest.mark.parametrize("counter", [-1, 2**32])
+@pytest.mark.parametrize("counter", [-1, 2**16])
 def test_counter_refused(tmp_path: Path, counter: int) -> None:
     with pytest.raises(ProvisionError, match="--hub-counter"):
         values(tmp_path, hub_counter=counter)

@@ -118,6 +118,11 @@ void Flap::dispatch(const Record &rec) {
   }
 }
 
+void Flap::reset() {
+  pending_.clear();
+  seen_.clear();
+}
+
 void Flap::on_connected() {
   request_read(kind::UNKNOWN_10);
   request_read(kind::BATTERY);

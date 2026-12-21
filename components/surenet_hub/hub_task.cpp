@@ -193,11 +193,20 @@ void HubTask::run_flap_command_(const TaskItem &item) {
       this->flap_.set_curfew({item.curfew});
       break;
     case ItemKind::POLL_INTERVAL:
+      this->poll_interval_ms_ = item.number;
       this->flap_.set_poll_interval(item.number);
       break;
     default:
       break;
   }
+}
+
+void HubTask::reset_flap_state_() {
+  this->flap_.reset();
+  this->deferred_.clear();
+  this->lock_mode_counter_.reset();
+  this->connect_pending_ = false;
+  this->seen_since_boot_ = false;
 }
 
 void HubTask::adopt_flap_(const surenet::Eui64 &mac) {
@@ -207,6 +216,7 @@ void HubTask::adopt_flap_(const surenet::Eui64 &mac) {
   const surenet::Eui64 old_eui = this->settings_.flap_eui;
   this->settings_.flap_eui = mac;
   this->hub_.remove_device(old_eui);
+  this->reset_flap_state_();
   this->post_flap_eui_(mac);
   Event offline;
   offline.kind = EventKind::ONLINE;
@@ -230,6 +240,7 @@ void HubTask::request_connected_() {
 void HubTask::send_connected_() {
   this->connect_pending_ = false;
   this->flap_.on_connected();
+  this->flap_.set_poll_interval(this->poll_interval_ms_);
 }
 
 void HubTask::post_event_(Event &&event) {
@@ -303,6 +314,8 @@ void HubTask::on_device_unpaired(const surenet::Eui64 &mac) {
     return;
   ESP_LOGI(TAG, "The flap was unpaired");
   this->settings_.flap_eui = {};
+  this->reset_flap_state_();
+  this->on_devices_changed();
   this->post_flap_eui_(this->settings_.flap_eui);
   Event event;
   event.kind = EventKind::ONLINE;

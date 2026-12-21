@@ -78,6 +78,9 @@ class Flap {
   uint16_t set_poll_interval(uint32_t ms);
   uint16_t request_read(uint8_t kind);
 
+  // Forgets the unacknowledged records and the duplicate filter. The counter stays.
+  void reset();
+
   size_t pending_count() const { return pending_.size(); }
 
  private:
