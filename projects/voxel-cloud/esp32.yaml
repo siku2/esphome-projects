@@ -3,9 +3,7 @@ substitutions:
 
 packages:
   app: !include app.yaml
-  base: !include ../../base/device.yaml
-  base_wifi: !include ../../base/wifi.yaml
-  base_esp32: !include ../../base/esp32.yaml
+  base: !include ../../base/esp32_wifi.yaml
   board: !include ../../boards/gledopto/gl_c_015wl_d.yaml
 
 e131:

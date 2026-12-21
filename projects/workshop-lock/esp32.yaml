@@ -8,9 +8,7 @@ substitutions:
       en: !include translations/en.yaml
 
 packages:
-  base: !include ../../base/device.yaml
-  base_wifi: !include ../../base/wifi.yaml
-  base_esp32: !include ../../base/esp32.yaml
+  base: !include ../../base/esp32_wifi.yaml
 
 esphome:
   name: "${name}"
