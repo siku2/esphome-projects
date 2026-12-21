@@ -1,0 +1,4 @@
+packages:
+  base: !include device.yaml
+  base_wifi: !include wifi.yaml
+  base_esp32: !include esp32.yaml
