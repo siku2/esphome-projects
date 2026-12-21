@@ -980,16 +980,18 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/ota/__init__.py b/esp
 diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_bundle.py b/esphome/components/http_request/zephyr_bundle.py
 --- a/esphome/components/http_request/zephyr_bundle.py
 +++ b/esphome/components/http_request/zephyr_bundle.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,121 @@
 +import base64
 +import csv
-+from pathlib import Path
 +import re
 +import struct
 +
++from esphome import external_files
++from esphome.components.esp32 import ESP_IDF_FRAMEWORK_VERSION_LOOKUP
++import esphome.config_validation as cv
 +from esphome.core import EsphomeError
 +
-+CERTIFICATE_DIRECTORY = Path(__file__).parent / "idf_certificates"
++CERTIFICATE_DOMAIN = "idf_certificates"
 +ROOT_CERTIFICATES = "cacrt_all.pem"
 +COMMON_AUTHORITIES = "cmn_crt_authorities.csv"
 +
@@ -998,6 +1000,26 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_bundle.py b/es
 +    r"(?P<body>[A-Za-z0-9+/=\n]+)-----END CERTIFICATE-----",
 +    re.MULTILINE,
 +)
++
++
++def certificate_url(name: str) -> str:
++    version = ESP_IDF_FRAMEWORK_VERSION_LOOKUP["recommended"]
++    return (
++        f"https://raw.githubusercontent.com/espressif/esp-idf/v{version}"
++        f"/components/mbedtls/esp_crt_bundle/{name}"
++    )
++
++
++def fetch_certificate_file(name: str) -> str:
++    """Downloads a file of the ESP-IDF that ESPHome uses on ESP32, or reads it from the cache."""
++    url = certificate_url(name)
++    path = external_files.compute_local_file_path(CERTIFICATE_DOMAIN, url)
++    try:
++        return external_files.download_content(url, path).decode()
++    except (cv.Invalid, UnicodeDecodeError) as err:
++        raise EsphomeError(
++            f"Could not get the default root certificates from {url}: {err}"
++        ) from err
 +
 +
 +def parse_roots(pem: str) -> dict[str, bytes]:
@@ -1076,10 +1098,8 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/zephyr_bundle.py b/es
 +    mbedtls only runs its verify callback when it has a CA to check against. The root
 +    returned here serves as that CA.
 +    """
-+    roots = parse_roots((CERTIFICATE_DIRECTORY / ROOT_CERTIFICATES).read_text())
-+    authorities = parse_authorities(
-+        (CERTIFICATE_DIRECTORY / COMMON_AUTHORITIES).read_text()
-+    )
++    roots = parse_roots(fetch_certificate_file(ROOT_CERTIFICATES))
++    authorities = parse_authorities(fetch_certificate_file(COMMON_AUTHORITIES))
 +    certificates = select_roots(roots, authorities)
 +    return build_bundle(certificates), min(certificates, key=len)
 diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/components/ota/__init__.py

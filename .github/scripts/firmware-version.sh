@@ -11,7 +11,7 @@ generated="${data_dir}/build/bean-${device}"
 rm -rf "${data_dir}"
 trap 'rm -rf "${data_dir}"' EXIT
 mkdir -p "${data_dir}"
-for dir in external_components font image packages pio_components tflite; do
+for dir in external_components font idf_certificates image packages pio_components tflite; do
   mkdir -p "${cache}/${dir}"
   ln -s "../${dir}" "${data_dir}/${dir}"
 done

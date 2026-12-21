@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from esphome.components import http_request, ota
+from esphome.components.esp32 import ESP_IDF_FRAMEWORK_VERSION_LOOKUP
 from esphome.components.http_request import zephyr_bundle
 from esphome.const import (
     CONF_OTA,
@@ -250,22 +251,65 @@ def test_bundle_names_are_sorted_and_prefixes_do_not_match():
     assert lookup(bundle, missing.public_bytes()) is None
 
 
-def test_default_bundle_holds_the_common_authorities():
-    directory = zephyr_bundle.CERTIFICATE_DIRECTORY
-    roots = zephyr_bundle.parse_roots((directory / "cacrt_all.pem").read_text())
-    authorities = zephyr_bundle.parse_authorities(
-        (directory / "cmn_crt_authorities.csv").read_text()
+@pytest.fixture
+def data_dir(tmp_path):
+    CORE.config_path = tmp_path / "test.yaml"
+    return tmp_path / ".esphome"
+
+
+def fake_download(files):
+    def download(url, path, *args, **kwargs):
+        return files[url.rsplit("/", 1)[1]].encode()
+
+    return download
+
+
+def test_default_bundle_holds_the_common_authorities(data_dir):
+    key = ec.generate_private_key(ec.SECP256R1())
+    root = make_certificate("Root", "Root", key, key)
+    pem = "Root\n====\n" + pem_of(root).decode()
+    files = {
+        zephyr_bundle.ROOT_CERTIFICATES: pem,
+        zephyr_bundle.COMMON_AUTHORITIES: "Name,Root\nx,Root\n",
+    }
+    with patch.object(
+        zephyr_bundle.external_files, "download_content", fake_download(files)
+    ):
+        bundle, dummy = zephyr_bundle.default_bundle()
+    der = root.public_bytes(serialization.Encoding.DER)
+    assert struct.unpack_from("<H", bundle)[0] == 1
+    assert dummy == der
+    assert lookup(bundle, root.subject.public_bytes()) is not None
+
+
+def test_certificate_files_come_from_the_recommended_idf_version():
+    version = ESP_IDF_FRAMEWORK_VERSION_LOOKUP["recommended"]
+    url = zephyr_bundle.certificate_url("cacrt_all.pem")
+    assert url == (
+        f"https://raw.githubusercontent.com/espressif/esp-idf/v{version}"
+        "/components/mbedtls/esp_crt_bundle/cacrt_all.pem"
     )
-    bundle, dummy = zephyr_bundle.default_bundle()
-    assert struct.unpack_from("<H", bundle)[0] == len(authorities)
-    for name in authorities:
-        certificate = x509.load_der_x509_certificate(roots[name])
-        key = lookup(bundle, certificate.subject.public_bytes())
-        assert key == certificate.public_key().public_bytes(
-            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-    assert dummy in roots.values()
-    assert len(dummy) == min(len(roots[name]) for name in authorities)
+
+
+def test_certificate_files_are_cached_in_the_data_directory(data_dir):
+    mock = MagicMock(return_value=b"data")
+    with patch.object(zephyr_bundle.external_files, "download_content", mock):
+        assert zephyr_bundle.fetch_certificate_file("cacrt_all.pem") == "data"
+    url, path = mock.call_args.args
+    assert url == zephyr_bundle.certificate_url("cacrt_all.pem")
+    assert path.parent == data_dir / zephyr_bundle.CERTIFICATE_DOMAIN
+
+
+def test_failed_download_is_reported(data_dir):
+    with (
+        patch.object(
+            zephyr_bundle.external_files,
+            "download_content",
+            side_effect=cv.Invalid("Could not download from the host"),
+        ),
+        pytest.raises(EsphomeError, match="default root certificates.*download"),
+    ):
+        zephyr_bundle.default_bundle()
 
 
 def test_ota_backend_is_compiled_for_any_ota_platform():
