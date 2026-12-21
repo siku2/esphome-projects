@@ -1,0 +1,22 @@
+Define _fini for newlib builds that do not use the fini array.
+
+The newlib of the GNU Arm Embedded toolchain calls _fini from
+__libc_fini_array, which exit() pulls in. The crti.o that normally
+provides _fini is not linked because Zephyr links with -nostartfiles.
+Any code that references exit() fails to link, for example the default
+mbedtls_exit of mbedtls.
+
+--- a/lib/libc/newlib/libc-hooks.c
++++ b/lib/libc/newlib/libc-hooks.c
+@@ -308,6 +308,11 @@
+ 	}
+ }
+ 
++/* Zephyr runs no destructors at exit, so there is nothing to do */
++__weak void _fini(void)
++{
++}
++
+ #ifndef CONFIG_NEWLIB_LIBC_CUSTOM_SBRK
+ void *_sbrk(intptr_t count)
+ {

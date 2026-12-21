@@ -5,6 +5,7 @@
   treefmt,
   pythonDev,
   esphomeUnwrapped,
+  esphomeEnv,
   bean,
   imxrt,
   ihbV2,
@@ -60,7 +61,7 @@
       {
         nativeBuildInputs = [
           imxrt.testPython
-          imxrt.esphome
+          esphomeUnwrapped
         ];
         src = lib.fileset.toSource {
           root = ../.;
@@ -78,19 +79,22 @@
 
   validate-imxrt =
     pkgs.runCommand "check-validate-imxrt"
-      {
-        inherit (imxrt.zephyrEnv) ZEPHYR_BASE ZEPHYR_MODULES;
-        nativeBuildInputs = [ imxrt.esphome ];
-        src = lib.fileset.toSource {
-          root = ../.;
-          fileset = lib.fileset.unions [
-            ../components/imxrt
-            ../boards/sureflap/ihb_v2
-            ../tests/imxrt/mimxrt1020_evk.yaml
-            ../tests/imxrt/ihb_v2.yaml
-          ];
-        };
-      }
+      (
+        esphomeEnv
+        // {
+          nativeBuildInputs = [ esphomeUnwrapped ];
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../components/imxrt
+              ../boards/sureflap/ihb_v2
+              ../base
+              ../tests/imxrt/mimxrt1020_evk.yaml
+              ../tests/imxrt/ihb_v2.yaml
+            ];
+          };
+        }
+      )
       ''
         export HOME=$TMPDIR
         cp -r "$src" "$TMPDIR/work"

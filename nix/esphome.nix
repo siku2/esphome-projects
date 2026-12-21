@@ -1,4 +1,9 @@
-{ pkgs }:
+{
+  pkgs,
+  lib,
+  imxrt,
+  ihbV2,
+}:
 let
   # The nixpkgs sdl2-config has an empty includedir and prints -I/SDL2.
   sdl2 = pkgs.SDL2.overrideAttrs (old: {
@@ -7,24 +12,42 @@ let
         --replace-fail "in /SDL2 " 'in ''${includedir}/SDL2 '
     '';
   });
-  esphomeUnwrapped = pkgs.esphome;
+  esphomeUnwrapped = pkgs.esphome.overridePythonAttrs (old: {
+    patches = (old.patches or [ ]) ++ imxrt.esphomePatches;
+    # The nixpkgs test suite takes minutes and does not cover the patches
+    doCheck = false;
+  });
+  esphomeEnv =
+    imxrt.esphomeEnv
+    // ihbV2.esphomeEnv
+    // {
+      # ESP32 builds keep the cmake and ninja of ESP-IDF even though imxrt puts newer ones on PATH
+      ESPHOME_IDF_DEFAULT_TOOLS_FORCE = "required;cmake;ninja";
+    };
+  exportEnv = lib.concatStrings (
+    lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") esphomeEnv
+  );
   # ESPHome downloads generic Linux binaries for the ESP-IDF toolchain.
   esphome =
     if pkgs.stdenv.hostPlatform.isLinux then
       pkgs.buildFHSEnv {
         pname = "esphome";
         inherit (esphomeUnwrapped) version;
-        targetPkgs = _: [
-          esphomeUnwrapped
-          pkgs.python3
-          pkgs.zlib
-          pkgs.libusb1
-          pkgs.udev
-          pkgs.ncurses
-          pkgs.libffi
-          pkgs.openssl
-          pkgs.stdenv.cc.cc.lib
-        ];
+        targetPkgs =
+          _:
+          imxrt.esphomeTools
+          ++ [
+            esphomeUnwrapped
+            pkgs.python3
+            pkgs.zlib
+            pkgs.libusb1
+            pkgs.udev
+            pkgs.ncurses
+            pkgs.libffi
+            pkgs.openssl
+            pkgs.stdenv.cc.cc.lib
+          ];
+        profile = exportEnv;
         runScript = "esphome";
         extraInstallCommands = ''
           ln -s ${esphomeUnwrapped}/share $out/share
@@ -32,7 +55,21 @@ let
         meta.mainProgram = "esphome";
       }
     else
-      esphomeUnwrapped;
+      pkgs.symlinkJoin {
+        name = "esphome-${esphomeUnwrapped.version}";
+        paths = [ esphomeUnwrapped ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram $out/bin/esphome \
+            ${
+              lib.concatStringsSep " " (
+                lib.mapAttrsToList (n: v: "--set ${n} ${lib.escapeShellArg v}") esphomeEnv
+              )
+            } \
+            --prefix PATH : ${lib.makeBinPath imxrt.esphomeTools}
+        '';
+        meta.mainProgram = "esphome";
+      };
   # clangd queries the ESP-IDF compiler for its target and headers.
   clangd =
     if pkgs.stdenv.hostPlatform.isLinux then
@@ -64,6 +101,7 @@ in
   inherit
     sdl2
     esphomeUnwrapped
+    esphomeEnv
     esphome
     clangd
     validateConfigs

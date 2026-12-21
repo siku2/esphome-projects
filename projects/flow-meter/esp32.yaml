@@ -8,7 +8,7 @@ substitutions:
       en: !include translations/en.yaml
 
 packages:
-  base: !include ../../base/device.yaml
+  base: !include ../../base/esp32_wifi.yaml
   flow_sensor: !include
     file: ../../base/yf_flow_sensor.yaml
     vars:

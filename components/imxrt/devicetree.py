@@ -24,6 +24,7 @@ class Node:
 
 @dataclass
 class SlotLayout:
+    slot0_offset: int
     slot0_size: int
     slot1_size: int
     erase_size: int
@@ -53,8 +54,8 @@ def _numbers(value: str) -> list[int]:
     return [int(n, 0) for n in re.findall(r"0x[0-9a-fA-F]+|\d+", value)]
 
 
-def _partition(nodes: list[Node], label: str, dts: Path) -> tuple[int, int]:
-    """The size of the labeled partition and the erase size of the flash holding it."""
+def _partition(nodes: list[Node], label: str, dts: Path) -> tuple[int, int, int]:
+    """The offset and size of the labeled partition and the erase size of its flash."""
     node = next((n for n in nodes if label in n.labels), None)
     if node is None or "reg" not in node.props:
         raise EsphomeError(f"{dts} has no {label} with a reg property")
@@ -64,18 +65,18 @@ def _partition(nodes: list[Node], label: str, dts: Path) -> tuple[int, int]:
         flash = flash.parent
     if len(reg) != 2 or flash is None:
         raise EsphomeError(f"{label} in {dts} has no size or erase block size")
-    return reg[1], _numbers(flash.props["erase-block-size"])[0]
+    return reg[0], reg[1], _numbers(flash.props["erase-block-size"])[0]
 
 
 def slot_layout(dts: Path) -> SlotLayout:
-    """The sizes of both image slots and their common erase size."""
+    """The offset of slot 0, the sizes of both image slots and their erase size."""
     try:
         text = dts.read_text(encoding="utf-8")
     except OSError as err:
         raise EsphomeError(f"Cannot read the devicetree: {err}") from err
     nodes = _parse(text)
-    slot0_size, erase0 = _partition(nodes, SLOT0_LABEL, dts)
-    slot1_size, erase1 = _partition(nodes, SLOT1_LABEL, dts)
+    slot0_offset, slot0_size, erase0 = _partition(nodes, SLOT0_LABEL, dts)
+    _, slot1_size, erase1 = _partition(nodes, SLOT1_LABEL, dts)
     if erase0 != erase1:
         raise EsphomeError(f"The image slots in {dts} have different erase sizes")
-    return SlotLayout(slot0_size, slot1_size, erase0)
+    return SlotLayout(slot0_offset, slot0_size, slot1_size, erase0)

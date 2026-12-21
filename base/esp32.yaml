@@ -1,0 +1,18 @@
+substitutions:
+  components_source:
+    type: "local"
+    path: "../components"
+
+external_components:
+- source: "${components_source}"
+  components: ["nvs_usage"]
+
+sensor:
+- id: "base_nvs_usage"
+  name: "${i18n.base[language].nvs_usage}"
+  filters:
+  # Only send significant changes or every 24h
+  - or:
+    - throttle: "24h"
+    - delta: 5.0
+  platform: "nvs_usage"

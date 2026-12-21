@@ -14,7 +14,7 @@ substitutions:
       en: !include ../i18n/en.yaml
 
 packages:
-  base: !include ../../../base/device.yaml
+  base: !include ../../../base/esp32_wifi.yaml
   e32s3cam: !include ../../../boards/generic/esp32_s3_cam.yaml
   #
   aqss: !include ./aqss.yaml

@@ -4,6 +4,7 @@ CONF_BOARD_ROOT = "board_root"
 CONF_ZEPHYR_BASE = "zephyr_base"
 CONF_MODULES = "modules"
 CONF_TOOLCHAIN_PATH = "toolchain_path"
+CONF_MCUBOOT = "mcuboot"
 
 VARIANTS = ("mimxrt1021",)
 

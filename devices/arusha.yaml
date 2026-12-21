@@ -3,7 +3,7 @@ substitutions:
   language: "de"
 
 packages:
-  base: !include "../base/device.yaml"
+  base: !include "../base/esp32_wifi.yaml"
   bluetooth_proxy: !include "../base/bluetooth_proxy.yaml"
   tank: !include
     file: "../projects/water-tank/tank.yaml"

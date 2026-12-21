@@ -1,7 +1,7 @@
 packages:
   app: !include app.yaml
   base: !include
-    file: ../../base/device.yaml
+    file: ../../base/esp32_wifi.yaml
   crowpanel: !include
     file: ../../boards/crowpanel/5_79in_epaper.yaml
   probes: !include probes.yaml

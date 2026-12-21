@@ -15,7 +15,7 @@ substitutions:
       en: !include translations/en.yaml
 
 packages:
-  base: !include ../../base/device.yaml
+  base: !include ../../base/esp32_wifi.yaml
 
 esphome:
   name: "${name}"

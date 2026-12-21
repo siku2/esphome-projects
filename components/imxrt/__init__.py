@@ -34,6 +34,7 @@ from esphome.types import ConfigType
 from . import framework
 from .const import (
     CONF_BOARD_ROOT,
+    CONF_MCUBOOT,
     CONF_MODULES,
     CONF_TOOLCHAIN_PATH,
     CONF_ZEPHYR_BASE,
@@ -77,6 +78,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ZEPHYR_BASE): cv.directory,
             cv.Optional(CONF_MODULES): cv.ensure_list(cv.directory),
             cv.Optional(CONF_TOOLCHAIN_PATH): cv.directory,
+            cv.Optional(CONF_MCUBOOT): cv.file_,
             cv.Optional(CONF_ZEPHYR_OPTIONS, default={}): cv.Schema(
                 {cv.string_strict: cv.Any(cv.boolean, cv.int_, cv.string_strict)}
             ),
@@ -122,6 +124,8 @@ async def to_code(config: ConfigType) -> None:
     zephyr_add_prj_conf("REQUIRES_FULL_LIBCPP", True)
     zephyr_add_prj_conf("NEWLIB_LIBC", True)
     zephyr_add_prj_conf("NEWLIB_LIBC_FLOAT_PRINTF", True)
+    # The full sysconf shadows the newlib one and malloc reads a bogus page size from it
+    zephyr_add_prj_conf("POSIX_SYSCONF_IMPL_MACRO", True)
     zephyr_add_prj_conf("REBOOT", True)
     # Keep sys_csrand_get on the TRNG instead of the PSA DRBG
     zephyr_add_prj_conf("HARDWARE_DEVICE_CS_GENERATOR", True)

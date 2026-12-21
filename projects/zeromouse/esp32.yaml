@@ -9,7 +9,7 @@ substitutions:
       en: !include translations/en.yaml
 
 packages:
-  base: !include ../../base/device.yaml
+  base: !include ../../base/esp32_wifi.yaml
   board: !include ../../boards/zeromouse/${board}.yaml
   settings: !include settings/common.yaml
   settings_board: !include settings/${board}.yaml

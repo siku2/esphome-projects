@@ -135,7 +135,7 @@ def dts(write_dts):
 
 def test_slot_layout(devicetree, dts):
     assert devicetree.slot_layout(dts) == devicetree.SlotLayout(
-        0x1E8000, 0x1E8000, 0x1000
+        0x20000, 0x1E8000, 0x1E8000, 0x1000
     )
 
 
@@ -228,6 +228,18 @@ def test_two_cell_reg_is_rejected(devicetree, write_dts):
 )
 def test_image_size_limit_uses_both_slots(framework, write_dts, slot0, slot1, limit):
     assert framework.max_image_size(write_dts(slot0=slot0, slot1=slot1)) == limit
+
+
+def test_factory_image_places_the_app_in_slot0(framework, dts):
+    image = framework.factory_image(b"boot", b"app", dts)
+    assert image[:4] == b"boot"
+    assert image[4:0x20000] == b"\xff" * (0x20000 - 4)
+    assert image[0x20000:] == b"app"
+
+
+def test_factory_image_rejects_large_mcuboot(framework, dts):
+    with pytest.raises(EsphomeError):
+        framework.factory_image(b"\0" * 0x20001, b"app", dts)
 
 
 def test_image_size_check(framework, dts, tmp_path):

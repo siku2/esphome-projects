@@ -244,3 +244,7 @@
 &systick {
 	status = "okay";
 };
+
+&tempmon {
+	status = "okay";
+};

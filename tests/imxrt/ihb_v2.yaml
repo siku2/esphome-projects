@@ -34,3 +34,5 @@ ota:
 sensor:
 - platform: uptime
   name: Uptime
+- platform: internal_temperature
+  name: Die temperature

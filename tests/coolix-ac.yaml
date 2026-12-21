@@ -4,7 +4,7 @@ substitutions:
   language: "de"
 
 packages:
-  base: !include ../base/device.yaml
+  base: !include ../base/esp32_wifi.yaml
   ac: !include
     file: "../projects/coolix-ac/ac.yaml"
     vars:
