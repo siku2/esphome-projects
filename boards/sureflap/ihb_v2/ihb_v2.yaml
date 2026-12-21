@@ -2,6 +2,7 @@ imxrt:
   board: "sureflap_ihb_v2"
   variant: "mimxrt1021"
   board_root: "../boards/sureflap/ihb_v2/zephyr"
+  mcuboot: !env_var "ESPHOME_IHB_V2_MCUBOOT"
 
 output:
 - platform: "zephyr_pwm"

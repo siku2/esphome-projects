@@ -11,11 +11,15 @@ diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr.cpp b/esphome/c
 diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr_generic.cpp b/esphome/components/debug/debug_zephyr_generic.cpp
 --- a/esphome/components/debug/debug_zephyr_generic.cpp
 +++ b/esphome/components/debug/debug_zephyr_generic.cpp
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,39 @@
 +#include "debug_component.h"
 +#if defined(USE_ZEPHYR) && !defined(USE_NRF52)
-+#include <climits>
++#include <malloc.h>
++#include <cstdint>
++#include <zephyr/devicetree.h>
 +#include "esphome/components/zephyr/reset_reason.h"
++
++extern "C" void *sbrk(intptr_t increment);
 +
 +namespace esphome::debug {
 +
@@ -25,13 +29,25 @@ diff -ruN -x __pycache__ a/esphome/components/debug/debug_zephyr_generic.cpp b/e
 +
 +const char *DebugComponent::get_wakeup_cause_(std::span<char, WAKEUP_CAUSE_BUFFER_SIZE> buffer) { return ""; }
 +
-+uint32_t DebugComponent::get_free_heap_() { return INT_MAX; }
++// The newlib heap grows with sbrk until the end of the RAM
++static uint32_t get_unused_heap() {
++  constexpr uintptr_t ram_end = DT_REG_ADDR(DT_CHOSEN(zephyr_sram)) + DT_REG_SIZE(DT_CHOSEN(zephyr_sram));
++  auto heap_end = reinterpret_cast<uintptr_t>(sbrk(0));
++  return heap_end < ram_end ? ram_end - heap_end : 0;
++}
++
++uint32_t DebugComponent::get_free_heap_() { return mallinfo().fordblks + get_unused_heap(); }
 +
 +size_t DebugComponent::get_device_info_(std::span<char, DEVICE_INFO_BUFFER_SIZE> buffer, size_t pos) { return pos; }
 +
 +void DebugComponent::log_partition_info_() {}
 +
-+void DebugComponent::update_platform_() {}
++void DebugComponent::update_platform_() {
++#ifdef USE_SENSOR
++  // newlib does not report the largest free chunk, so use the free chunk at the end of the heap
++  PUBLISH_STATE(this->block_sensor_, mallinfo().keepcost + get_unused_heap());
++#endif
++}
 +
 +}  // namespace esphome::debug
 +#endif

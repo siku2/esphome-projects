@@ -1,29 +1,27 @@
 {
   pkgs,
   lib,
-  esphomeUnwrapped,
   extraZephyrPatches ? [ ],
 }:
 let
   python = pkgs.python3;
   # Generic Zephyr support and the platform registration, see patches/esphome
-  esphome = esphomeUnwrapped.overridePythonAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      ../patches/esphome/zephyr-network-mac.patch
-      ../patches/esphome/zephyr-reset-reason.patch
-      ../patches/esphome/logger-zephyr.patch
-      ../patches/esphome/debug-zephyr.patch
-      ../patches/esphome/ethernet-zephyr.patch
-      ../patches/esphome/ota-zephyr.patch
-      ../patches/esphome/mdns-zephyr.patch
-      ../patches/esphome/zephyr_pwm-devicetree.patch
-      ../patches/esphome/zephyr-kconfig-name.patch
-      ../patches/esphome/socket-zephyr.patch
-      ../patches/esphome/time-zephyr.patch
-      ../patches/esphome/imxrt-platform.patch
-    ];
-  });
-  # esphome is an application, so the checks add it as a build input next to this
+  esphomePatches = map (name: ../patches/esphome + "/${name}") [
+    "zephyr-network-mac.patch"
+    "zephyr-reset-reason.patch"
+    "logger-zephyr.patch"
+    "debug-zephyr.patch"
+    "ethernet-zephyr.patch"
+    "ota-zephyr.patch"
+    "mdns-zephyr.patch"
+    "zephyr_pwm-devicetree.patch"
+    "zephyr-kconfig-name.patch"
+    "socket-zephyr.patch"
+    "time-zephyr.patch"
+    "http_request-zephyr.patch"
+    "internal_temperature-zephyr.patch"
+    "imxrt-platform.patch"
+  ];
   testPython = python.withPackages (ps: [ ps.pytest ]);
   fetchZephyr =
     repo: rev: hash:
@@ -65,6 +63,7 @@ let
     patches = [
       ../components/imxrt/patches/zephyr/mimxrt1021-src.patch
       ../components/imxrt/patches/zephyr/mimxrt10xx-src-sysresetreq.patch
+      ../components/imxrt/patches/zephyr/newlib-fini-stub.patch
     ]
     ++ extraZephyrPatches;
   };
@@ -125,36 +124,29 @@ let
     );
   };
   # The imxrt platform reads the Zephyr tree and toolchain from the environment.
-  appEnv =
+  esphomeEnv =
     removeAttrs zephyrEnv [
       "ZEPHYR_TOOLCHAIN_VARIANT"
       "GNUARMEMB_TOOLCHAIN_PATH"
     ]
     // {
       ESPHOME_IMXRT_TOOLCHAIN_PATH = "${pkgs.gcc-arm-embedded}";
+      ESPHOME_IMXRT_BUILD_PYTHONPATH = "${zephyrPython}/${python.sitePackages}";
     };
-  esphomeImxrt = pkgs.writeShellApplication {
-    name = "esphome-imxrt";
-    runtimeInputs = zephyrTools;
-    text = ''
-      ${lib.concatStrings (
-        lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}\n") appEnv
-      )}
-      export ESPHOME_IMXRT_BUILD_PYTHONPATH=${zephyrPython}/${python.sitePackages}
-      exec ${lib.getExe esphome} "$@"
-    '';
-  };
+  # The Python of the build comes from esphome itself and zephyrPython only adds modules.
+  esphomeTools = lib.remove zephyrPython zephyrTools;
 in
 {
   inherit
-    esphome
+    esphomePatches
+    esphomeEnv
+    esphomeTools
     testPython
     zephyrEnv
     zephyrTools
     mcubootSrc
     ;
   packages = {
-    esphome-imxrt = esphomeImxrt;
     imxrt-zephyr = zephyr;
     imxrt-zephyr-modules = zephyrModules;
   };

@@ -36,7 +36,7 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 diff -ruN -x __pycache__ a/esphome/components/md5/__init__.py b/esphome/components/md5/__init__.py
 --- a/esphome/components/md5/__init__.py
 +++ b/esphome/components/md5/__init__.py
-@@ -7,9 +7,25 @@
+@@ -7,9 +7,24 @@
  DOMAIN = "md5"
  
  
@@ -47,7 +47,6 @@ diff -ruN -x __pycache__ a/esphome/components/md5/__init__.py b/esphome/componen
 +    for option in (
 +        "PSA_CRYPTO",
 +        "MBEDTLS",
-+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
 +        "PSA_WANT_ALG_MD5",
 +    ):
 +        zephyr_add_prj_conf(option, True)
@@ -165,7 +164,7 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_factory.h b/esphom
 diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/esphome/components/ota/ota_backend_zephyr.cpp
 --- a/esphome/components/ota/ota_backend_zephyr.cpp
 +++ b/esphome/components/ota/ota_backend_zephyr.cpp
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,123 @@
 +#ifdef USE_ZEPHYR
 +#include "ota_backend_zephyr.h"
 +
@@ -194,8 +193,19 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.cpp b/espho
 +    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
 +  // After a test boot the secondary slot holds the image to revert to
 +  if (!boot_is_img_confirmed()) {
++#ifdef USE_OTA_ROLLBACK
++    // If we're starting an OTA, the current boot is good enough - mark it valid
++    // to prevent rollback and allow the OTA to proceed even if the safe mode
++    // timer hasn't expired yet.
++    int confirm_err = boot_write_img_confirmed();
++    if (confirm_err != 0) {
++      ESP_LOGE(TAG, "boot_write_img_confirmed failed (err=%d)", confirm_err);
++      return OTA_RESPONSE_ERROR_UPDATE_PREPARE;
++    }
++#else
 +    ESP_LOGE(TAG, "The running image is not confirmed yet");
 +    return OTA_RESPONSE_ERROR_UPDATE_BUSY;
++#endif
 +  }
 +
 +  arch_feed_wdt();
@@ -321,7 +331,7 @@ diff -ruN -x __pycache__ a/esphome/components/ota/ota_backend_zephyr.h b/esphome
 diff -ruN -x __pycache__ a/esphome/components/sha256/__init__.py b/esphome/components/sha256/__init__.py
 --- a/esphome/components/sha256/__init__.py
 +++ b/esphome/components/sha256/__init__.py
-@@ -12,9 +12,25 @@
+@@ -12,9 +12,24 @@
  CONFIG_SCHEMA = cv.Schema({})
  
  
@@ -332,7 +342,6 @@ diff -ruN -x __pycache__ a/esphome/components/sha256/__init__.py b/esphome/compo
 +    for option in (
 +        "PSA_CRYPTO",
 +        "MBEDTLS",
-+        "MBEDTLS_PLATFORM_NO_STD_FUNCTIONS",
 +        "PSA_WANT_ALG_SHA_256",
 +    ):
 +        zephyr_add_prj_conf(option, True)

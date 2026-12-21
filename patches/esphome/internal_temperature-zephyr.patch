@@ -1,0 +1,108 @@
+diff -ruN a/esphome/components/internal_temperature/internal_temperature.h b/esphome/components/internal_temperature/internal_temperature.h
+--- a/esphome/components/internal_temperature/internal_temperature.h
++++ b/esphome/components/internal_temperature/internal_temperature.h
+@@ -15,9 +15,9 @@
+   // User provided, not "= default": `new(p) InternalTemperatureSensor()` would zero-fill .bss that is already zero.
+   InternalTemperatureSensor() {}
+ 
+-#if defined(USE_ESP32) || (defined(USE_ZEPHYR) && defined(USE_NRF52))
++#if defined(USE_ESP32) || defined(USE_ZEPHYR)
+   void setup() override;
+-#endif  // USE_ESP32 || (USE_ZEPHYR && USE_NRF52)
++#endif  // USE_ESP32 || USE_ZEPHYR
+   void dump_config() override;
+ 
+   void update() override;
+diff -ruN a/esphome/components/internal_temperature/internal_temperature_zephyr.cpp b/esphome/components/internal_temperature/internal_temperature_zephyr.cpp
+--- a/esphome/components/internal_temperature/internal_temperature_zephyr.cpp
++++ b/esphome/components/internal_temperature/internal_temperature_zephyr.cpp
+@@ -1,4 +1,4 @@
+-#if defined(USE_ZEPHYR) && defined(USE_NRF52)
++#ifdef USE_ZEPHYR
+ 
+ #include "esphome/core/log.h"
+ #include "internal_temperature.h"
+@@ -10,13 +10,17 @@
+ 
+ ESPHOME_LOG_TAG(TAG, "internal_temperature");
+ 
++#ifdef USE_NRF52
+ static const struct device *const DIE_TEMPERATURE_SENSOR = DEVICE_DT_GET_ONE(nordic_nrf_temp);
++#else
++static const struct device *const DIE_TEMPERATURE_SENSOR = DEVICE_DT_GET(DT_ALIAS(die_temp0));
++#endif
+ 
+ void InternalTemperatureSensor::update() {
+   struct sensor_value value;
+   int result = sensor_sample_fetch(DIE_TEMPERATURE_SENSOR);
+   if (result != 0) {
+-    ESP_LOGE(TAG, "Failed to fetch nRF52 die temperature sample (%d)", result);
++    ESP_LOGE(TAG, "Failed to fetch die temperature sample (%d)", result);
+     if (!this->has_state()) {
+       this->publish_state(NAN);
+     }
+@@ -25,7 +29,7 @@
+ 
+   result = sensor_channel_get(DIE_TEMPERATURE_SENSOR, SENSOR_CHAN_DIE_TEMP, &value);
+   if (result != 0) {
+-    ESP_LOGE(TAG, "Failed to get nRF52 die temperature (%d)", result);
++    ESP_LOGE(TAG, "Failed to get die temperature (%d)", result);
+     if (!this->has_state()) {
+       this->publish_state(NAN);
+     }
+@@ -36,7 +40,7 @@
+   if (std::isfinite(temperature)) {
+     this->publish_state(temperature);
+   } else {
+-    ESP_LOGD(TAG, "Ignoring invalid nRF52 temperature (value=%.1f)", temperature);
++    ESP_LOGD(TAG, "Ignoring invalid temperature (value=%.1f)", temperature);
+     if (!this->has_state()) {
+       this->publish_state(NAN);
+     }
+@@ -45,7 +49,7 @@
+ 
+ void InternalTemperatureSensor::setup() {
+   if (!device_is_ready(DIE_TEMPERATURE_SENSOR)) {
+-    ESP_LOGE(TAG, "nRF52 die temperature sensor device %s not ready", DIE_TEMPERATURE_SENSOR->name);
++    ESP_LOGE(TAG, "die temperature sensor device %s not ready", DIE_TEMPERATURE_SENSOR->name);
+     this->mark_failed();
+     return;
+   }
+@@ -53,4 +57,4 @@
+ 
+ }  // namespace esphome::internal_temperature
+ 
+-#endif  // USE_ZEPHYR && USE_NRF52
++#endif  // USE_ZEPHYR
+diff -ruN a/esphome/components/internal_temperature/sensor.py b/esphome/components/internal_temperature/sensor.py
+--- a/esphome/components/internal_temperature/sensor.py
++++ b/esphome/components/internal_temperature/sensor.py
+@@ -10,6 +10,7 @@
+     ENTITY_CATEGORY_DIAGNOSTIC,
+     PLATFORM_BK72XX,
+     PLATFORM_ESP32,
++    PLATFORM_IMXRT,
+     PLATFORM_LN882X,
+     PLATFORM_NRF52,
+     PLATFORM_RP2,
+@@ -41,6 +42,7 @@
+             PLATFORM_BK72XX,
+             PLATFORM_NRF52,
+             PLATFORM_LN882X,
++            PLATFORM_IMXRT,
+         ]
+     ),
+ )
+@@ -54,9 +56,10 @@
+         # temprature_sens_read() lives in the esp_phy blob, which is excluded by default
+         include_builtin_idf_component("esp_phy")
+ 
+-    if CORE.using_zephyr and CORE.is_nrf52:
++    if CORE.using_zephyr:
+         zephyr_add_prj_conf("SENSOR", True)
+-        zephyr_add_prj_conf("TEMP_NRF5", True)
++        if CORE.is_nrf52:
++            zephyr_add_prj_conf("TEMP_NRF5", True)
+ 
+ 
+ FILTER_SOURCE_FILES = filter_source_files_from_platform(

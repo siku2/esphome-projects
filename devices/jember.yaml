@@ -4,6 +4,8 @@ substitutions:
 
 packages:
   base: !include "../base/device.yaml"
+  base_wifi: !include "../base/wifi.yaml"
+  base_esp32: !include "../base/esp32.yaml"
   tank: !include
     file: "../projects/water-tank/tank.yaml"
     vars:

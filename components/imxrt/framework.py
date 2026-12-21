@@ -23,6 +23,7 @@ from esphome.types import ConfigType
 
 from .const import (
     CONF_BOARD_ROOT,
+    CONF_MCUBOOT,
     CONF_MODULES,
     CONF_TOOLCHAIN_PATH,
     CONF_ZEPHYR_BASE,
@@ -187,6 +188,43 @@ def firmware_image_path() -> Path:
     return build_dir() / "firmware.bin"
 
 
+def ota_image_path() -> Path:
+    return CORE.relative_build_path("build", "firmware.ota.bin")
+
+
+def factory_image_path() -> Path:
+    return CORE.relative_build_path("build", "firmware.factory.bin")
+
+
+def factory_image(mcuboot: bytes, app: bytes, devicetree: Path) -> bytes:
+    """A flash image from offset 0 with MCUboot and the signed app in slot 0."""
+    layout = slot_layout(devicetree)
+    if len(mcuboot) > layout.slot0_offset:
+        raise EsphomeError(
+            f"MCUboot is {len(mcuboot)} bytes, but slot 0 starts at {layout.slot0_offset}."
+        )
+    padding = b"\xff" * (layout.slot0_offset - len(mcuboot))
+    return mcuboot + padding + app
+
+
+def create_output_images(config: ConfigType) -> None:
+    """Write the ESPHome build outputs next to the other platforms."""
+    signed = firmware_image_path()
+    ota = ota_image_path()
+    ota.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(signed, ota)
+    if CONF_MCUBOOT not in config:
+        _LOGGER.warning(
+            "No MCUboot image configured, the factory image is the OTA image"
+        )
+        shutil.copy2(signed, factory_image_path())
+        return
+    dts = build_dir() / "zephyr" / "zephyr.dts"
+    factory_image_path().write_bytes(
+        factory_image(Path(config[CONF_MCUBOOT]).read_bytes(), signed.read_bytes(), dts)
+    )
+
+
 def max_image_size(devicetree: Path) -> int:
     """The largest image MCUboot swap using offset accepts.
 
@@ -244,6 +282,8 @@ def compile_firmware(config: ConfigType) -> None:
         "ZEPHYR_MODULES": env.get("ZEPHYR_MODULES", ""),
         "ZEPHYR_TOOLCHAIN_VARIANT": env.get("ZEPHYR_TOOLCHAIN_VARIANT", ""),
         "CROSS_COMPILE": env.get("CROSS_COMPILE", ""),
+        "MBEDTLS_FATAL_WARNINGS": "OFF",
+        "TF_PSA_CRYPTO_FATAL_WARNINGS": "OFF",
     }
     if out.is_dir() and _is_stale(out, cmake_lists_changed, expected):
         _LOGGER.info("Build inputs changed, cleaning %s", out)
@@ -259,6 +299,9 @@ def compile_firmware(config: ConfigType) -> None:
         f"-DBOARD={config[CONF_BOARD]}",
         "-DCMAKE_BUILD_TYPE=MinSizeRel",
         "-DTOOLCHAIN_HAS_GLIBCXX=ON",
+        # GCC 15 reports an array bounds warning in the Mbed TLS GCM code
+        "-DMBEDTLS_FATAL_WARNINGS=OFF",
+        "-DTF_PSA_CRYPTO_FATAL_WARNINGS=OFF",
         f"-DUSER_CACHE_DIR={out.parent / '.zephyr-cache'}",
     ]
     if roots:
@@ -275,3 +318,4 @@ def compile_firmware(config: ConfigType) -> None:
         raise EsphomeError(f"{signed} was not produced")
     check_image_size(signed, build_dir() / "zephyr" / "zephyr.dts")
     shutil.copy2(signed, firmware_image_path())
+    create_output_images(config)

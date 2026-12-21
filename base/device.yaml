@@ -1,14 +1,6 @@
 packages:
   common: !include common.yaml
-
-substitutions:
-  components_source:
-    type: "local"
-    path: "../components"
-
-external_components:
-- source: "${components_source}"
-  components: ["nvs_usage"]
+  update: !include update.yaml
 
 esphome:
   on_boot:
@@ -20,20 +12,6 @@ ota:
 - id: "base_ota"
   platform: "esphome"
   password: ""
-- platform: "http_request"
-
-http_request:
-
-update:
-- id: "base_firmware_update"
-  name: "${i18n.base[language].firmware}"
-  platform: "http_request"
-  source: "https://siku2.io/esphome-projects/${name}/manifest.json"
-
-wifi:
-  fast_connect: true
-
-improv_serial:
 
 provisioning:
   timeout: "1h"
@@ -66,18 +44,6 @@ script:
       }
 
 sensor:
-- id: "base_wifi_signal"
-  name: "${i18n.base[language].wifi_signal}"
-  entity_category: "DIAGNOSTIC"
-  filters:
-  - round: 1
-  # Only send significant changes or every 24h
-  - or:
-    - throttle: "24h"
-    - delta: 5.0
-  platform: "wifi_signal"
-  update_interval: "5min"
-
 - id: "base_cpu_temperature"
   name: "${i18n.base[language].cpu_temperature}"
   entity_category: "DIAGNOSTIC"
@@ -89,12 +55,3 @@ sensor:
   - or:
     - throttle: "24h"
     - delta: 5.0
-
-- id: "base_nvs_usage"
-  name: "${i18n.base[language].nvs_usage}"
-  filters:
-  # Only send significant changes or every 24h
-  - or:
-    - throttle: "24h"
-    - delta: 5.0
-  platform: "nvs_usage"

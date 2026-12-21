@@ -58,12 +58,15 @@ jobs:
       with:
         path: "~/.platformio"
         key: "platformio-${{ runner.os }}-${{ hashFiles('flake.lock') }}"
+    - name: "Identify the ESPHome package"
+      id: "esphome"
+      run: 'echo "hash=$(basename "$(nix eval --raw .#esphome)" | cut -c1-32)" >> "${GITHUB_OUTPUT}"'
     - name: "Cache the ESPHome build"
       uses: "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" # v6.1.0
       with:
         path: "devices/.esphome"
-        key: "esphome-${{ matrix.device }}-${{ hashFiles('flake.lock') }}-${{ github.sha }}"
-        restore-keys: "esphome-${{ matrix.device }}-${{ hashFiles('flake.lock') }}-"
+        key: "esphome-${{ matrix.device }}-${{ steps.esphome.outputs.hash }}-${{ github.sha }}"
+        restore-keys: "esphome-${{ matrix.device }}-${{ steps.esphome.outputs.hash }}-"
     - name: "Compute the firmware version"
       id: "version"
       run: |
