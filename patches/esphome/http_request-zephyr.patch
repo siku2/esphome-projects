@@ -36,7 +36,7 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.cpp b/esphome/components/http_request/http_request_zephyr.cpp
 --- a/esphome/components/http_request/http_request_zephyr.cpp
 +++ b/esphome/components/http_request/http_request_zephyr.cpp
-@@ -0,0 +1,658 @@
+@@ -0,0 +1,665 @@
 +#ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
 +#define MBEDTLS_ALLOW_PRIVATE_ACCESS
 +#endif
@@ -464,6 +464,7 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +bool HttpContainerZephyr::read_head_(const std::vector<std::string> &collect_headers) {
 +  bool have_length = false;
 +  bool status_seen = false;
++  bool in_interim = false;
 +  while (true) {
 +    int err = this->read_line_(this->timeout_ms_);
 +    if (err < 0) {
@@ -477,6 +478,10 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    std::string line = std::move(this->line_);
 +    this->line_.clear();
 +    const bool truncated = this->line_truncated_;
++    if (in_interim) {
++      in_interim = !line.empty();
++      continue;
++    }
 +    if (!status_seen) {
 +      if (truncated) {
 +        ESP_LOGE(TAG, "Status line too long");
@@ -488,8 +493,10 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +      }
 +      this->status_code = atoi(line.c_str() + 9);
 +      // Interim responses are followed by the real one
-+      if (this->status_code >= 100 && this->status_code < 200 && this->status_code != 101)
++      if (this->status_code >= 100 && this->status_code < 200 && this->status_code != 101) {
++        in_interim = true;
 +        continue;
++      }
 +      status_seen = true;
 +      continue;
 +    }
@@ -1099,7 +1106,7 @@ diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/componen
 +
  async def ota_to_code(var: MockObj, config: ConfigType) -> None:
      await cg.past_safe_mode()
-+    if CORE.using_zephyr:
++    if CORE.using_zephyr and not CORE.is_nrf52:
 +        _zephyr_to_code()
      use_state_callback = False
      for conf in config.get(CONF_ON_STATE_CHANGE, []):
@@ -1111,7 +1118,7 @@ diff -ruN -x __pycache__ a/esphome/components/ota/__init__.py b/esphome/componen
 -    uses_backend = CORE.using_zephyr and any(
 -        conf.get(CONF_PLATFORM) == CONF_ESPHOME for conf in CORE.config.get(CONF_OTA, [])
 -    )
-+    uses_backend = CORE.using_zephyr and bool(CORE.config.get(CONF_OTA))
++    uses_backend = CORE.using_zephyr and not CORE.is_nrf52 and bool(CORE.config.get(CONF_OTA))
      return [] if uses_backend else ["ota_backend_zephyr.cpp", "ota_backend_zephyr.h"]
  
  

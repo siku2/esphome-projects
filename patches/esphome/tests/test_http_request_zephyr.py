@@ -1,6 +1,7 @@
+import asyncio
 import datetime
 import struct
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import esphome.config_validation as cv
 import pytest
@@ -279,8 +280,24 @@ def test_ota_backend_is_excluded_without_ota():
     assert "ota_backend_zephyr.cpp" in ota.FILTER_SOURCE_FILES()
 
 
-def test_ota_backend_options_are_added_for_every_platform():
+def test_ota_backend_options_are_added_for_zephyr_ota():
     use_platform("imxrt")
     options = collect_options(ota._zephyr_to_code)
     assert options["STREAM_FLASH"] is True
     assert options["MCUBOOT_IMG_MANAGER"] is True
+
+
+def test_ota_backend_is_not_used_on_nrf52():
+    use_platform("nrf52")
+    CORE.config = {CONF_OTA: [{CONF_PLATFORM: "zephyr_mcumgr"}]}
+    assert "ota_backend_zephyr.cpp" in ota.FILTER_SOURCE_FILES()
+
+
+def test_ota_backend_options_are_not_added_on_nrf52():
+    use_platform("nrf52")
+    with (
+        patch.object(ota.cg, "past_safe_mode", new=AsyncMock()),
+        patch.object(ota, "_zephyr_to_code") as zephyr_to_code,
+    ):
+        asyncio.run(ota.ota_to_code(MagicMock(), {}))
+    zephyr_to_code.assert_not_called()
