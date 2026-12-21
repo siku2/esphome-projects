@@ -36,7 +36,7 @@ diff -ruN -x __pycache__ a/esphome/components/esphome/ota/__init__.py b/esphome/
 diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.cpp b/esphome/components/http_request/http_request_zephyr.cpp
 --- a/esphome/components/http_request/http_request_zephyr.cpp
 +++ b/esphome/components/http_request/http_request_zephyr.cpp
-@@ -0,0 +1,665 @@
+@@ -0,0 +1,675 @@
 +#ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
 +#define MBEDTLS_ALLOW_PRIVATE_ACCESS
 +#endif
@@ -359,6 +359,16 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    return false;
 +  }
 +
++  struct zsock_timeval io_timeout = {static_cast<time_t>(this->timeout_ms_ / 1000),
++                                     static_cast<suseconds_t>(this->timeout_ms_ % 1000 * 1000)};
++  if (zsock_setsockopt(this->sock_, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &io_timeout, sizeof(io_timeout)) != 0 ||
++      zsock_setsockopt(this->sock_, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &io_timeout, sizeof(io_timeout)) != 0) {
++    ESP_LOGE(TAG, "Could not set the socket timeouts: errno %d", errno);
++    zsock_freeaddrinfo(res);
++    this->close_socket_();
++    return false;
++  }
++
 +  if (url.secure) {
 +    int verify = ca_tags != nullptr ? ZSOCK_TLS_PEER_VERIFY_REQUIRED : ZSOCK_TLS_PEER_VERIFY_NONE;
 +    int nocopy = ZSOCK_TLS_CERT_NOCOPY_OPTIONAL;
@@ -404,9 +414,9 @@ diff -ruN -x __pycache__ a/esphome/components/http_request/http_request_zephyr.c
 +    ssize_t n = zsock_send(this->sock_, data + sent, std::min(len - sent, SEND_CHUNK_SIZE), 0);
 +    App.feed_wdt();
 +    if (n < 0) {
-+      if (errno == EAGAIN || errno == EINTR)
++      if (errno == EINTR)
 +        continue;
-+      return -errno;
++      return errno == EAGAIN ? -ETIMEDOUT : -errno;
 +    }
 +    sent += n;
 +  }
