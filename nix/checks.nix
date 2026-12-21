@@ -87,10 +87,14 @@
             root = ../.;
             fileset = lib.fileset.unions [
               ../components/imxrt
+              ../components/surenet_hub
+              ../components/task_util
               ../boards/sureflap/ihb_v2
               ../base
+              ../projects/surenet-hub
               ../tests/imxrt/mimxrt1020_evk.yaml
               ../tests/imxrt/ihb_v2.yaml
+              ../tests/imxrt/surenet-hub.yaml
             ];
           };
         }
@@ -102,6 +106,7 @@
         cd "$TMPDIR/work/tests/imxrt"
         esphome config mimxrt1020_evk.yaml
         esphome config ihb_v2.yaml
+        esphome config surenet-hub.yaml
         touch "$out"
       '';
 
@@ -121,6 +126,25 @@
         g++ -std=c++17 -Wall -Wextra -Werror \
           -o cook_model_test "$src/components/grill_cook/tests/cook_model_test.cpp"
         ./cook_model_test
+        touch "$out"
+      '';
+
+  test-surenet-hub =
+    pkgs.runCommand "check-test-surenet-hub"
+      {
+        nativeBuildInputs = [ pkgs.stdenv.cc ];
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = ../components/surenet_hub;
+        };
+      }
+      ''
+        dir="$src/components/surenet_hub"
+        for test in "$dir"/tests/*_test.cpp; do
+          name="$(basename "$test" .cpp)"
+          g++ -std=c++17 -Wall -Wextra -Werror -o "$name" "$dir"/surenet_*.cpp "$dir"/flap*.cpp "$dir"/hub_rf233.cpp "$test"
+          ./"$name"
+        done
         touch "$out"
       '';
 

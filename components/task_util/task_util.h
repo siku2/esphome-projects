@@ -1,7 +1,9 @@
 #pragma once
 
+#ifdef USE_ESP32
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#endif
 
 #include <algorithm>
 #include <deque>
@@ -56,6 +58,7 @@ template<typename T> class LoopInbox {
   std::deque<T> items_;
 };
 
+#ifdef USE_ESP32
 /// Hands items from loop() to a worker task.
 template<typename T> class TaskInbox {
  public:
@@ -93,5 +96,7 @@ template<typename T> class TaskInbox {
   Mutex mutex_;
   std::deque<T> items_;
 };
+
+#endif
 
 }  // namespace esphome::task_util

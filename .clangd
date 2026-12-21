@@ -29,3 +29,8 @@ If:
   PathMatch: "components/(aws_iot|burst_camera|fdxb_emulator|s3|sths34pf80|task_util|webdav|zeromouse.*)/.*"
 CompileFlags:
   CompilationDatabase: "tests/.esphome/build/test-zeromouse-v2/build"
+---
+If:
+  PathMatch: "components/surenet_hub/.*"
+CompileFlags:
+  CompilationDatabase: "tests/imxrt/.esphome/build/test-surenet-hub/.pioenvs/test-surenet-hub"

@@ -1,0 +1,126 @@
+substitutions:
+  i18n:
+    surenethub:
+      de: !include translations/de.yaml
+      en: !include translations/en.yaml
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  project:
+    name: "siku2.surenet-hub"
+  devices:
+  - id: "surenet_flap_device"
+    name: "${flap_name}"
+    relation: "via"
+
+external_components:
+- source: "${components_source}"
+  components: ["surenet_hub", "task_util"]
+
+time:
+- id: !extend "base_homeassistant_time"
+  on_time:
+  - seconds: 0
+    minutes: 0
+    then:
+    - lambda: !lambda |-
+        id(surenet_hub_main).check_utc_offset();
+
+surenet_hub:
+  id: "surenet_hub_main"
+  time_id: "base_homeassistant_time"
+  channel: 15
+  lock_mode_options:
+  - "${i18n.surenethub[language].unlocked}"
+  - "${i18n.surenethub[language].keep_in}"
+  - "${i18n.surenethub[language].keep_out}"
+  - "${i18n.surenethub[language].locked}"
+  profile_options:
+  - "${i18n.surenethub[language].normal}"
+  - "${i18n.surenethub[language].indoor_only}"
+  pet_labels:
+    chip: "${i18n.surenethub[language].chip}"
+    profile: "${i18n.surenethub[language].profile}"
+    last_entry: "${i18n.surenethub[language].last_entry}"
+    last_exit: "${i18n.surenethub[language].last_exit}"
+    toggle: "${i18n.surenethub[language].toggle}"
+    time_inside: "${i18n.surenethub[language].time_inside}"
+    time_outside: "${i18n.surenethub[language].time_outside}"
+    entries: "${i18n.surenethub[language].entries}"
+    exits: "${i18n.surenethub[language].exits}"
+    trips: "${i18n.surenethub[language].trips}"
+    hesitations: "${i18n.surenethub[language].hesitations}"
+    prey: "${i18n.surenethub[language].prey}"
+  flap_device_id: "surenet_flap_device"
+  pets: ${pets}
+  provisioned:
+    name: "${i18n.surenethub[language].provisioned}"
+  flap_connected:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].flap_connected}"
+  lock_mode:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].lock_mode}"
+  active_lock_mode:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].active_lock_mode}"
+  curfew_enabled:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].curfew_enabled}"
+  curfew_lock_time:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].curfew_lock_time}"
+  curfew_unlock_time:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].curfew_unlock_time}"
+  battery_voltage:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].battery_voltage}"
+    filters:
+    - or:
+      - throttle: "1h"
+      - delta: 0.05
+  flap_signal:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].flap_signal}"
+    filters:
+    - or:
+      - throttle: "1h"
+      - delta: 5.0
+  hub_signal:
+    name: "${i18n.surenethub[language].hub_signal}"
+    filters:
+    - or:
+      - throttle: "1h"
+      - delta: 5.0
+  unknown_animal:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].unknown_animal}"
+  unknown_visits:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].unknown_visits}"
+  pairing_mode:
+    name: "${i18n.surenethub[language].pairing_mode}"
+  unpair_flap:
+    name: "${i18n.surenethub[language].unpair_flap}"
+  fast_polling:
+    device_id: "surenet_flap_device"
+    name: "${i18n.surenethub[language].fast_polling}"
+
+api:
+  actions:
+  - action: "provision"
+    variables:
+      hub_eui: "string"
+      pan_id: "int"
+      key_mask: "string"
+      flap_eui: "string"
+      hub_counter: "int"
+    then:
+    - lambda: !lambda |-
+        id(surenet_hub_main).provision(hub_eui.str(), pan_id, key_mask.str(), flap_eui.str(), hub_counter);
+  - action: "clear_provisioning"
+    then:
+    - lambda: !lambda |-
+        id(surenet_hub_main).clear_provisioning();

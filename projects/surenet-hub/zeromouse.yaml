@@ -1,0 +1,8 @@
+binary_sensor:
+- platform: "homeassistant"
+  id: "surenet_prey_detected"
+  entity_id: "${prey_entity}"
+  internal: true
+
+surenet_hub:
+  prey_detected: "surenet_prey_detected"

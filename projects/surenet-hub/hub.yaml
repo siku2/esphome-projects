@@ -1,0 +1,61 @@
+substitutions:
+  name: "surenet-hub"
+  friendly_name: "SureNet Hub"
+  flap_name: "Cat Flap"
+  language: "en"
+  pets: []
+  components_source:
+    type: "local"
+    path: "../components"
+
+packages:
+  base: !include ../../base/device.yaml
+  board: !include ../../boards/sureflap/ihb_v2/ihb_v2.yaml
+  core: !include core.yaml
+
+external_components:
+- source: "${components_source}"
+  components: ["imxrt"]
+
+ethernet:
+  type: ZEPHYR
+
+socket:
+  implementation: "bsd_sockets"
+
+api:
+  listen_backlog: 4
+  max_connections: 4
+  max_send_queue: 8
+
+time:
+- id: !extend "base_homeassistant_time"
+  timezone: !remove
+
+debug:
+  update_interval: "60s"
+
+sensor:
+- platform: "debug"
+  free:
+    name: "${i18n.surenethub[language].free_heap}"
+  block:
+    name: "${i18n.surenethub[language].largest_free_block}"
+
+light:
+- platform: "status_led"
+  name: "${i18n.surenethub[language].left_ear_red}"
+  output: "left_ear_red"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].left_ear_green}"
+  output: "left_ear_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].right_ear_green}"
+  output: "right_ear_green"
+  restore_mode: "ALWAYS_OFF"
+- platform: "monochromatic"
+  name: "${i18n.surenethub[language].right_ear_red}"
+  output: "right_ear_red"
+  restore_mode: "ALWAYS_OFF"
