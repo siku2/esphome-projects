@@ -68,6 +68,9 @@ esphome:
   - id: "light_device"
     name: "Lichtstreifen"
     relation: "via"
+  - id: "cheminee_device"
+    name: "Cheminee"
+    relation: "via"
 
 esp32:
   board: "esp32dev"
@@ -77,7 +80,7 @@ esp32:
 light:
 - name: ""
   device_id: "light_device"
-  effects:
+  effects: &light_effects
   - addressable_rainbow:
   - addressable_color_wipe:
   - addressable_scan:
@@ -90,3 +93,11 @@ light:
   num_leds: 365
   channel_colors: "GRB"
   chipset: "WS2812"
+- name: ""
+  device_id: "cheminee_device"
+  effects: *light_effects
+  platform: "esp32_rmt_led_strip"
+  pin: "GPIO27"
+  num_leds: 144
+  channel_colors: "GRB"
+  chipset: "WS2811"
